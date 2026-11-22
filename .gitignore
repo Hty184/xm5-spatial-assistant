@@ -1,0 +1,11 @@
+.gradle/
+.gradle-user-home/
+.android/
+.android-home/
+local.properties
+**/build/
+*.iml
+.idea/
+.DS_Store
+dist/
+.package-staging/

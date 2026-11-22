@@ -1,0 +1,594 @@
+package com.xm5.spatial;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import rikka.shizuku.Shizuku;
+
+@SuppressLint("SetTextI18n") // This experimental build intentionally ships Chinese-only diagnostics.
+public final class MainActivity extends Activity {
+    private static final int REQUEST_BLUETOOTH = 4104;
+    private static final int REQUEST_SHIZUKU = 4105;
+    private static final int INK = Color.rgb(23, 32, 51);
+    private static final int MUTED = Color.rgb(102, 112, 133);
+    private static final int ACCENT = Color.rgb(70, 87, 217);
+    private static final int TEAL = Color.rgb(19, 124, 113);
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private TextView summary;
+    private TextView publicReport;
+    private TextView shizukuStatus;
+    private TextView shizukuReport;
+    private Switch spatialSwitch;
+    private Switch headTrackingSwitch;
+    private Button shellDiagnoseButton;
+    private Button recenterButton;
+    private String latestPublicReport = "";
+    private String latestShellReport = "";
+    private String pendingAction;
+    private IXm5ShizukuService service;
+    private boolean serviceBound;
+    private boolean bindRequested;
+    private boolean destroyed;
+    private boolean suppressSwitchChanges;
+    private boolean lastSpatialEnabled;
+    private boolean lastHeadTrackingEnabled;
+    private boolean headTrackingStateKnown;
+
+    private final Shizuku.UserServiceArgs serviceArgs = new Shizuku.UserServiceArgs(
+            new ComponentName(BuildConfig.APPLICATION_ID, Xm5ShizukuService.class.getName()))
+            .processNameSuffix("xm5_shell")
+            .debuggable(BuildConfig.DEBUG)
+            .version(2)
+            .tag("xm5_audio_v1");
+
+    private final ServiceConnection serviceConnection = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            bindRequested = false;
+            if (destroyed) {
+                try {
+                    Shizuku.unbindUserService(serviceArgs, serviceConnection, true);
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
+            serviceBound = true;
+            service = IXm5ShizukuService.Stub.asInterface(binder);
+            updateShizukuStatus();
+            if (pendingAction != null) executeShell(pendingAction);
+            else setShellBusy(false);
+        }
+
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            bindRequested = false;
+            serviceBound = false;
+            service = null;
+            if (!destroyed) {
+                pendingAction = null;
+                setShellBusy(false);
+                updateShizukuStatus();
+            }
+        }
+
+        @Override
+        public void onBindingDied(ComponentName name) {
+            bindRequested = false;
+            serviceBound = false;
+            service = null;
+            if (!destroyed) {
+                pendingAction = null;
+                setShellBusy(false);
+                showShellResult("OUTCOME=BINDING_DIED\nShizuku 服务绑定失效，请重试。");
+                updateShizukuStatus();
+            }
+        }
+    };
+
+    private final Shizuku.OnBinderReceivedListener binderReceivedListener = this::updateShizukuStatus;
+    private final Shizuku.OnBinderDeadListener binderDeadListener = () -> runOnUiThread(() -> {
+        if (destroyed) return;
+        service = null;
+        serviceBound = false;
+        bindRequested = false;
+        pendingAction = null;
+        setShellBusy(false);
+        updateShizukuStatus();
+    });
+    private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
+        if (requestCode != REQUEST_SHIZUKU || destroyed) return;
+        updateShizukuStatus();
+        if (grantResult == PackageManager.PERMISSION_GRANTED && pendingAction != null) {
+            bindAndRun(pendingAction);
+        } else if (grantResult != PackageManager.PERMISSION_GRANTED) {
+            pendingAction = null;
+            showShellResult("OUTCOME=PERMISSION_DENIED\n未获得 Shizuku 授权，未执行系统操作。");
+            syncSwitchStates();
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        buildUi();
+        Shizuku.addBinderReceivedListener(binderReceivedListener);
+        Shizuku.addBinderDeadListener(binderDeadListener);
+        Shizuku.addRequestPermissionResultListener(permissionListener);
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQUEST_BLUETOOTH);
+        }
+        refreshPublicDiagnostics();
+        updateShizukuStatus();
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(24), dp(20), dp(32));
+        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
+
+        TextView title = text("XM5 空间音频助手", 28, INK, true);
+        root.addView(title);
+        TextView subtitle = text("Sony WF-1000XM5 · 无 Root · Shizuku 可选增强", 14, MUTED, false);
+        subtitle.setPadding(0, dp(6), 0, dp(18));
+        root.addView(subtitle);
+
+        summary = text("正在检测…", 17, ACCENT, true);
+        summary.setPadding(dp(18), dp(18), dp(18), dp(18));
+        summary.setBackground(rounded(Color.rgb(233, 236, 255), 18));
+        root.addView(summary, margins(-1, -2, 0, 0, 0, 14));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button refresh = button("重新检测", false);
+        refresh.setOnClickListener(v -> refreshPublicDiagnostics());
+        actions.addView(refresh, new LinearLayout.LayoutParams(0, dp(52), 1));
+        Button copy = button("复制报告", false);
+        copy.setOnClickListener(v -> copyReport());
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, dp(52), 1);
+        copyParams.leftMargin = dp(10);
+        actions.addView(copy, copyParams);
+        root.addView(actions, margins(-1, -2, 0, 0, 0, 14));
+
+        LinearLayout publicCard = card();
+        publicCard.addView(text("01  普通接口检测", 18, INK, true));
+        publicCard.addView(text("只读取公开状态，不修改系统。", 13, MUTED, false), margins(-1, -2, 0, 5, 0, 10));
+        publicReport = text("", 12, INK, false);
+        publicReport.setTypeface(Typeface.MONOSPACE);
+        publicReport.setTextIsSelectable(true);
+        publicReport.setLineSpacing(0, 1.25f);
+        publicCard.addView(publicReport);
+        root.addView(publicCard, margins(-1, -2, 0, 0, 0, 14));
+
+        LinearLayout shellCard = card();
+        shellCard.addView(text("02  Shizuku 系统控制", 18, INK, true));
+        shellCard.addView(text("使用 ADB shell 身份，不使用 Root；先检测、再设置、最后回读验证。", 13, MUTED, false),
+                margins(-1, -2, 0, 5, 0, 8));
+        shizukuStatus = text("正在检查 Shizuku…", 14, TEAL, true);
+        shellCard.addView(shizukuStatus, margins(-1, -2, 0, 0, 0, 10));
+
+        addIndependentSwitches(shellCard);
+        shellDiagnoseButton = button("仅做 Shizuku 深度检测", false);
+        shellDiagnoseButton.setOnClickListener(v -> ensureShizukuThen("diagnose"));
+        shellCard.addView(shellDiagnoseButton, margins(-1, dp(50), 0, 0, 0, 8));
+        recenterButton = button("头部跟踪重新居中", false);
+        recenterButton.setOnClickListener(v -> ensureShizukuThen("recenter"));
+        shellCard.addView(recenterButton, margins(-1, dp(50), 0, 0, 0, 8));
+        Button help = button("Shizuku 配置说明", false);
+        help.setOnClickListener(v -> showShizukuHelp());
+        shellCard.addView(help, margins(-1, dp(50), 0, 0, 0, 12));
+        shizukuReport = text("尚未执行 Shizuku 检测。", 12, INK, false);
+        shizukuReport.setTypeface(Typeface.MONOSPACE);
+        shizukuReport.setTextIsSelectable(true);
+        shizukuReport.setLineSpacing(0, 1.25f);
+        shellCard.addView(shizukuReport);
+        root.addView(shellCard, margins(-1, -2, 0, 0, 0, 14));
+
+        TextView limits = text(
+                "边界说明\n"
+                        + "• 本 App 不读取 /dev/hidraw，不申请 Root。\n"
+                        + "• 只能开启 ROM 已有能力，不能补装 XM5 驱动。\n"
+                        + "• 本版不处理其他音乐或视频 App 的音频。\n"
+                        + "• 它不是 Sony 360 Reality Audio，也不等同于杜比全景声。\n"
+                        + "• 建议测试时使用经典蓝牙/A2DP，并先在 Sound Connect 更新耳机固件。",
+                13, MUTED, false);
+        limits.setLineSpacing(0, 1.3f);
+        limits.setPadding(dp(16), dp(14), dp(16), dp(14));
+        limits.setBackground(rounded(Color.rgb(238, 241, 247), 16));
+        root.addView(limits);
+        setContentView(scroll);
+    }
+
+    private void addIndependentSwitches(LinearLayout parent) {
+        spatialSwitch = new Switch(this);
+        spatialSwitch.setText("空间音频");
+        spatialSwitch.setTextSize(17);
+        spatialSwitch.setTextColor(INK);
+        spatialSwitch.setGravity(Gravity.CENTER_VERTICAL);
+        spatialSwitch.setPadding(dp(14), dp(8), dp(14), dp(8));
+        spatialSwitch.setMinHeight(dp(54));
+        spatialSwitch.setBackground(rounded(Color.rgb(238, 240, 255), 14));
+        spatialSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!suppressSwitchChanges) ensureShizukuThen(isChecked ? "spatialOn" : "spatialOff");
+        });
+        parent.addView(spatialSwitch, margins(-1, -2, 0, 0, 0, 4));
+        parent.addView(text("独立控制 Android Spatializer 空间音频偏好。", 12, MUTED, false),
+                margins(-1, -2, 4, 0, 4, 10));
+
+        headTrackingSwitch = new Switch(this);
+        headTrackingSwitch.setText("头部跟踪（待深度检测）");
+        headTrackingSwitch.setTextSize(17);
+        headTrackingSwitch.setTextColor(INK);
+        headTrackingSwitch.setGravity(Gravity.CENTER_VERTICAL);
+        headTrackingSwitch.setPadding(dp(14), dp(8), dp(14), dp(8));
+        headTrackingSwitch.setMinHeight(dp(54));
+        headTrackingSwitch.setBackground(rounded(Color.rgb(231, 246, 242), 14));
+        headTrackingSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (!suppressSwitchChanges) ensureShizukuThen(isChecked ? "headOn" : "headOff");
+        });
+        parent.addView(headTrackingSwitch, margins(-1, -2, 0, 0, 0, 4));
+        parent.addView(text("独立控制 XM5 头 tracker 与跟踪模式；实际听感需要空间音频输出。", 12, MUTED, false),
+                margins(-1, -2, 4, 0, 4, 12));
+        syncSwitchStates();
+    }
+
+    private void syncSwitchStates() {
+        if (spatialSwitch == null || headTrackingSwitch == null) return;
+        suppressSwitchChanges = true;
+        spatialSwitch.setChecked(lastSpatialEnabled);
+        headTrackingSwitch.setChecked(lastHeadTrackingEnabled);
+        headTrackingSwitch.setText(headTrackingStateKnown ? "头部跟踪" : "头部跟踪（待深度检测）");
+        suppressSwitchChanges = false;
+    }
+
+    private void updateHeadTrackingState(String report) {
+        Boolean enabled = SwitchStateParser.parseHeadTrackingEnabled(report);
+        if (enabled != null) {
+            lastHeadTrackingEnabled = enabled;
+            headTrackingStateKnown = true;
+        }
+        syncSwitchStates();
+    }
+
+    private void refreshPublicDiagnostics() {
+        if (destroyed || io.isShutdown()) return;
+        io.execute(() -> {
+            PublicDiagnosticsSnapshotHolder holder = new PublicDiagnosticsSnapshotHolder();
+            holder.snapshot = PublicDiagnostics.collect(getApplicationContext());
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                PublicDiagnostics.Snapshot snapshot = holder.snapshot;
+                lastSpatialEnabled = snapshot.spatializerEnabled;
+                syncSwitchStates();
+                latestPublicReport = snapshot.report;
+                publicReport.setText(latestPublicReport);
+                if (snapshot.headTrackerAvailable) {
+                    summary.setText("系统报告：头部跟踪当前可用");
+                    summary.setTextColor(TEAL);
+                } else if (snapshot.publicHeadSensorVisible) {
+                    summary.setText("检测到公开头部传感器，可继续开发独立播放器");
+                    summary.setTextColor(TEAL);
+                } else if (snapshot.immersiveLevel == 0) {
+                    summary.setText("普通接口：系统未声明空间音频能力，继续 Shizuku 复核");
+                    summary.setTextColor(ACCENT);
+                } else {
+                    summary.setText("普通接口：尚未确认 XM5 头部跟踪，继续 Shizuku 复核");
+                    summary.setTextColor(ACCENT);
+                }
+            });
+        });
+    }
+
+    private void ensureShizukuThen(String action) {
+        if (destroyed) return;
+        pendingAction = action;
+        try {
+            if (!Shizuku.pingBinder()) {
+                syncSwitchStates();
+                showShizukuHelp();
+                return;
+            }
+            if (Shizuku.getUid() != 2000) {
+                pendingAction = null;
+                showShellResult("OUTCOME=UNSUPPORTED_IDENTITY\n"
+                        + "Shizuku 当前 UID=" + Shizuku.getUid() + "，不是 ADB shell（UID 2000）。\n"
+                        + "为严格保持无 Root 路线，本 App 拒绝在该身份下运行。");
+                syncSwitchStates();
+                return;
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(REQUEST_SHIZUKU);
+                return;
+            }
+            bindAndRun(action);
+        } catch (Throwable error) {
+            pendingAction = null;
+            setShellBusy(false);
+            showShellResult("Shizuku 调用失败: " + PublicDiagnostics.shortError(error));
+            syncSwitchStates();
+        }
+    }
+
+    private void bindAndRun(String action) {
+        if (destroyed) return;
+        pendingAction = action;
+        if (service != null) {
+            executeShell(action);
+            return;
+        }
+        if (bindRequested) {
+            shizukuStatus.setText("shell 音频服务正在连接，请稍候…");
+            return;
+        }
+        setShellBusy(true);
+        bindRequested = true;
+        shizukuStatus.setText("Shizuku 已授权，正在启动 shell 音频服务…");
+        try {
+            Shizuku.bindUserService(serviceArgs, serviceConnection);
+        } catch (Throwable error) {
+            bindRequested = false;
+            pendingAction = null;
+            setShellBusy(false);
+            showShellResult("绑定 Shizuku 服务失败: " + PublicDiagnostics.shortError(error));
+            syncSwitchStates();
+        }
+    }
+
+    private void executeShell(String action) {
+        if (destroyed) return;
+        final IXm5ShizukuService target = service;
+        if (target == null || io.isShutdown()) {
+            setShellBusy(false);
+            return;
+        }
+        pendingAction = null;
+        setShellBusy(true);
+        shizukuReport.setText("正在与 Android 音频系统通信…");
+        try {
+            io.execute(() -> {
+                String result;
+                try {
+                    switch (action) {
+                        case "enableAll":
+                            result = "—— 开启空间音频 ——\n"
+                                    + target.setSpatializerEnabled(true)
+                                    + "\n—— 开启头部跟踪 ——\n"
+                                    + target.setHeadTrackingEnabled(true);
+                            break;
+                        case "spatialOn":
+                            result = target.setSpatializerEnabled(true);
+                            break;
+                        case "spatialOff":
+                            result = target.setSpatializerEnabled(false);
+                            break;
+                        case "headOn":
+                            result = target.setHeadTrackingEnabled(true)
+                                    + "\n\n—— 操作后深度检测 ——\n" + target.diagnose();
+                            break;
+                        case "headOff":
+                            result = target.setHeadTrackingEnabled(false)
+                                    + "\n\n—— 操作后深度检测 ——\n" + target.diagnose();
+                            break;
+                        case "diagnose":
+                            result = target.diagnose();
+                            break;
+                        case "recenter":
+                            result = target.recenterHeadTracker();
+                            break;
+                        default:
+                            result = "未知操作: " + action;
+                    }
+                } catch (Throwable error) {
+                    result = "OUTCOME=ERROR\n" + PublicDiagnostics.shortError(error);
+                }
+                String finalResult = result;
+                runOnUiThread(() -> {
+                    if (destroyed) return;
+                    showShellResult(finalResult);
+                    updateHeadTrackingState(finalResult);
+                    setShellBusy(false);
+                    refreshPublicDiagnostics();
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            if (!destroyed) {
+                setShellBusy(false);
+                showShellResult("OUTCOME=ERROR\n任务执行器已关闭，请重新打开 App。");
+                syncSwitchStates();
+            }
+        }
+    }
+
+    private void showShellResult(String result) {
+        latestShellReport = result;
+        shizukuReport.setText(result);
+    }
+
+    private void setShellBusy(boolean busy) {
+        spatialSwitch.setEnabled(!busy);
+        headTrackingSwitch.setEnabled(!busy);
+        shellDiagnoseButton.setEnabled(!busy);
+        recenterButton.setEnabled(!busy);
+        if (busy) shizukuStatus.setText("Shizuku 操作进行中…");
+        else updateShizukuStatus();
+    }
+
+    private void updateShizukuStatus() {
+        runOnUiThread(() -> {
+            if (destroyed || shizukuStatus == null) return;
+            try {
+                if (!Shizuku.pingBinder()) {
+                    shizukuStatus.setText("未连接：请安装并启动 Shizuku（无需 Root）");
+                    shizukuStatus.setTextColor(MUTED);
+                } else if (Shizuku.getUid() != 2000) {
+                    shizukuStatus.setText("Shizuku 身份不是 ADB shell，已禁用系统操作");
+                    shizukuStatus.setTextColor(MUTED);
+                } else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                    shizukuStatus.setText("Shizuku 已运行，等待本 App 授权");
+                    shizukuStatus.setTextColor(ACCENT);
+                } else {
+                    shizukuStatus.setText(service != null
+                            ? "Shizuku 已授权 · shell 服务已连接"
+                            : "Shizuku 已授权 · 可开始检测");
+                    shizukuStatus.setTextColor(TEAL);
+                }
+            } catch (Throwable error) {
+                shizukuStatus.setText("Shizuku 状态读取失败: " + PublicDiagnostics.shortError(error));
+            }
+        });
+    }
+
+    private void showShizukuHelp() {
+        String message = "1. 安装 Shizuku 13 或更高版本。\n\n"
+                + "2. 在小米手机的开发者选项中开启“无线调试”，按 Shizuku 指引完成配对并启动。\n\n"
+                + "3. 返回本 App，允许 Shizuku 授权。手机重启后通常需要重新启动 Shizuku。\n\n"
+                + "4. 连接 XM5 后先点“仅做 Shizuku 深度检测”，确认系统是否已关联头 tracker，再尝试开启。\n\n"
+                + "Shizuku 使用 ADB shell 身份，不是 Root，也不能读取本方案排除的 hidraw 设备。";
+        new AlertDialog.Builder(this)
+                .setTitle("Shizuku 配置")
+                .setMessage(message)
+                .setPositiveButton("打开 Shizuku", (dialog, which) -> openShizuku())
+                .setNeutralButton("下载页面", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://shizuku.rikka.app/download/")));
+                    } catch (Throwable error) {
+                        Toast.makeText(this, "无法打开浏览器", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void openShizuku() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+        if (launch != null) startActivity(launch);
+        else Toast.makeText(this, "尚未安装 Shizuku，请先打开下载页面", Toast.LENGTH_LONG).show();
+    }
+
+    private void copyReport() {
+        String text = "XM5 空间音频助手诊断报告\n\n" + latestPublicReport
+                + "\n\n" + (latestShellReport.isEmpty() ? "未执行 Shizuku 检测" : latestShellReport);
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText("XM5 诊断报告", text));
+        Toast.makeText(this, "诊断报告已复制（不含蓝牙 MAC 地址）", Toast.LENGTH_SHORT).show();
+    }
+
+    private LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(rounded(Color.WHITE, 18));
+        card.setElevation(dp(2));
+        return card;
+    }
+
+    private TextView text(String value, int sp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(sp);
+        view.setTextColor(color);
+        view.setGravity(Gravity.START);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private Button button(String value, boolean primary) {
+        Button button = new Button(this);
+        button.setText(value);
+        button.setTextSize(14);
+        button.setAllCaps(false);
+        button.setGravity(Gravity.CENTER);
+        button.setBackgroundTintList(ColorStateList.valueOf(primary ? ACCENT : Color.rgb(234, 237, 246)));
+        button.setTextColor(primary ? Color.WHITE : INK);
+        return button;
+    }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        return drawable;
+    }
+
+    private LinearLayout.LayoutParams margins(int width, int height, int left, int top, int right, int bottom) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
+        params.setMargins(dp(left), dp(top), dp(right), dp(bottom));
+        return params;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateShizukuStatus();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_BLUETOOTH) refreshPublicDiagnostics();
+    }
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        pendingAction = null;
+        boolean shouldUnbind = bindRequested || serviceBound || service != null;
+        bindRequested = false;
+        serviceBound = false;
+        service = null;
+        try {
+            Shizuku.removeBinderReceivedListener(binderReceivedListener);
+            Shizuku.removeBinderDeadListener(binderDeadListener);
+            Shizuku.removeRequestPermissionResultListener(permissionListener);
+        } catch (Throwable ignored) {
+        }
+        if (shouldUnbind) {
+            try {
+                Shizuku.unbindUserService(serviceArgs, serviceConnection, true);
+            } catch (Throwable ignored) {
+            }
+        }
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    private static final class PublicDiagnosticsSnapshotHolder {
+        PublicDiagnostics.Snapshot snapshot;
+    }
+}

@@ -1,0 +1,2 @@
+-keep class com.xm5.spatial.Xm5ShizukuService { <init>(android.content.Context); <init>(); }
+-keep class com.xm5.spatial.IXm5ShizukuService$Stub { *; }

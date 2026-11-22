@@ -1,0 +1,99 @@
+# XM5 空间音频助手（无 Root 实验版）
+
+当前版本：v0.2.0。项目地址：<https://github.com/Hty184/xm5-spatial-assistant>。
+
+面向 Sony WF-1000XM5 的 Android 能力诊断与系统控制工具。目标设备为小米 15 / HyperOS 4 / Android 17，也保留对其他 Android 13+ 设备的通用检测逻辑。
+
+## 重要边界
+
+这不是“破解索尼协议”的工具，也不能保证在每一台手机上开启功能。
+
+- **不使用 Root，不调用 `su`，不读取 `/dev/hidraw`。**
+- 普通 App 模式只读取 Android 公开的 Spatializer、音频输出和传感器状态。
+- 可选 Shizuku 模式以 ADB shell（UID 2000）运行一个用户服务，尝试调用 Android 已有的空间音频与头部跟踪系统接口。
+- 如果 ROM 没有空间音频引擎、没有识别 XM5 头 tracker，App 不能凭空补齐驱动。
+- 当前版本不处理其他播放器的声音，也不是 Sony 360 Reality Audio 或 Dolby Atmos。
+- 只有在普通接口确实公开 `TYPE_HEAD_TRACKER` 时，后续无 Root 独立空间播放器才有实现基础。
+
+## 功能
+
+1. 普通接口检测：Spatializer 支持等级、开关、当前输出可用性、头部跟踪可用性。
+2. 检查第三方 App 是否能看到 `TYPE_HEAD_TRACKER`（数值类型 37）。
+3. 列出当前音频输出，不记录或复制蓝牙 MAC 地址。
+4. Shizuku 深度检测：逐个输出调用 `hasHeadTracker()`，检查设备关联和启用状态。
+5. **独立空间音频开关**：分别开启或关闭 `Spatializer.setEnabled()`，短暂重试并回读实际状态。
+6. **独立头部跟踪开关**：分别开启或关闭 XM5 头 tracker 与跟踪模式；操作后自动进行深度检测并同步开关。
+7. 只有设备已开启、跟踪模式有效且当前可用时，头部跟踪开关才显示为开启；失败时恢复实际状态，不显示“假开启”。
+8. 调用系统“重新居中”接口。
+9. 一键复制诊断报告；无网络权限、无账号、无广告、无遥测。
+
+## 安装和测试
+
+### 准备
+
+1. 在 Android 蓝牙设置中连接 WF-1000XM5。调试时优先使用经典蓝牙/A2DP；若 LDAC 下不稳定，可暂时改用 AAC。
+2. 从 Shizuku 官方页面安装 Shizuku 13+：<https://shizuku.rikka.app/download/>。
+3. 在开发者选项中启用无线调试，按 Shizuku 指引配对并启动。无 Root 设备重启后通常需要重新启动 Shizuku。
+4. 安装本 App 的 debug APK，允许系统“安装未知应用”。Debug 包仅供个人测试。
+
+### 推荐操作顺序
+
+1. 打开 App，允许“附近设备”权限，查看普通接口报告。
+2. 点“仅做 Shizuku 深度检测”，授予 Shizuku 权限。
+3. 查看每个输出是否有“已关联头 tracker: 是”。
+4. 只有存在候选项时，打开“头部跟踪”开关才有实际意义；“空间音频”开关可独立控制。
+5. 两个开关都可以分别开启和关闭。检查返回的 `OUTCOME` 和回读状态，不要只凭开关位置判断成功。
+6. 面朝正前方，在已验证支持头部跟踪时可点“重新居中”。
+7. 点“复制报告”保留结果，用于进一步适配 HyperOS。
+
+### 结果解释
+
+- 空间音频 `OUTCOME=VERIFIED`：请求后的系统回读与目标一致。只代表接口状态，不代表所有音乐/App 都支持空间音频。
+- 头部跟踪 `OUTCOME=DEVICE_SETTING_VERIFIED`：所选 WF-1000XM5 的设备设置与当前全局状态已回读，但仍需实际播放确认音频路由，不能视为所有场景完全生效。
+- 深度检测 `OUTCOME=NO_ASSOCIATED_TRACKER`：所有输出查询成功，Android 音频系统没有关联头 tracker。当前 ROM 下无法通过这条无 Root 路线强制开启。
+- `OUTCOME=XM5_NOT_FOUND`：未找到名称明确匹配 WF-1000XM5 的目标，App 不会退而操作 WH 耳机或其他输出。
+- `OUTCOME=INCONCLUSIVE`：部分或全部查询失败，不能把失败误判成“不支持”。
+- `OUTCOME=NOT_APPLIED`：调用后状态未改变，可能是 HyperOS 权限限制、接口变化或设备不兼容。
+- `OUTCOME=UNSUPPORTED_IDENTITY`：Shizuku 不是以 ADB shell（UID 2000）运行，App 已拒绝执行，避免混入 Root 路线。
+- `SecurityException`：shell 身份也被 ROM 拒绝，不能通过重复点击绕过。
+- 普通接口“头部传感器: 是”：可继续开发只处理本 App 音频的无 Root 独立播放器。
+- Spatializer 支持等级 `NONE`：系统未声明空间音频能力，本 App 无法安装该能力。
+
+## 技术结构
+
+```text
+MainActivity
+  ├─ PublicDiagnostics（普通 App、公开 SDK）
+  └─ Shizuku AIDL
+       └─ Xm5ShizukuService（UID 2000，非 Root）
+            └─ ShellAudioController
+                 ├─ diagnose / hasHeadTracker
+                 ├─ setEnabled + 状态回读
+                 ├─ setHeadTrackerEnabled + 状态回读
+                 └─ recenterHeadTracker
+```
+
+Shizuku 官方文档说明，用户服务进程不受 non-SDK 接口限制。因此隐藏系统接口的反射只放在 Shizuku 用户服务中，不在普通 App 进程中规避 Android 限制。
+
+参考：
+
+- Sony 官方说明：<https://helpguide.sony.net/mdr/hpc/v1/zh-cn/contents/TP1001276411.html>
+- Shizuku API：<https://github.com/RikkaApps/Shizuku-API>
+- AOSP Spatializer：<https://github.com/aosp-mirror/platform_frameworks_base/blob/android13-release/media/java/android/media/Spatializer.java>
+- AOSP Sensor：<https://github.com/aosp-mirror/platform_frameworks_base/blob/android13-release/core/java/android/hardware/Sensor.java>
+
+## 构建
+
+需要 JDK 17、Android SDK 36、Gradle 8.14。先复制 `local.properties.example` 为 `local.properties`，并改成自己的 SDK 路径。
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+```
+
+APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。
+
+v0.1.0 已在小米 15 / HyperOS 4 / Android 17 与 WF-1000XM5 固件 6.1.0 上确认：Spatializer 为 MULTICHANNEL、A2DP 已关联头 tracker、跟踪模式可进入 RELATIVE_WORLD。v0.2.0 已安装到同一设备，用户已手动确认两个独立开关按钮有效。
+
+## 许可证
+
+项目代码采用 MIT License。Shizuku API 同样采用 MIT License，详见 `THIRD_PARTY_NOTICES.md`。
