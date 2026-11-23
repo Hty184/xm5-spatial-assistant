@@ -10,13 +10,21 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.Spatializer;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.IBinder;
 import android.view.Gravity;
 import android.view.View;
@@ -49,25 +57,63 @@ public final class MainActivity extends Activity {
     private TextView shizukuReport;
     private Switch spatialSwitch;
     private Switch headTrackingSwitch;
+    private Switch autoRestoreSwitch;
+    private SharedPreferences preferences;
+    private AudioManager audioManager;
+    private Object spatialStateObserver;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AudioDeviceCallback audioDeviceCallback = new AudioDeviceCallback() {
+                @Override
+                public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                    refreshPublicDiagnostics();
+                    for (AudioDeviceInfo device : addedDevices) {
+                        if (SonyDeviceMatcher.isSony1000XSeries(
+                                String.valueOf(device.getProductName()))) {
+                            mainHandler.postDelayed(() -> maybeAutoDiagnose(), 800);
+                            break;
+                        }
+                    }
+                }
+
+                @Override
+                public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                    refreshPublicDiagnostics();
+                }
+            };
     private Button shellDiagnoseButton;
     private Button recenterButton;
+    private Button diagnosticsButton;
+    private Button poseButton;
+    private Button directionButton;
+    private TextView diagnosticsReport;
+    private int directionStage;
+    private DirectionCheckAnalyzer.PoseSummary directionBaseline;
+    private DirectionCheckAnalyzer.PoseSummary directionLeft;
+    private DirectionCheckAnalyzer.PoseSummary directionRight;
+    private int directionAudioLeft = DirectionCheckAnalyzer.AUDIO_UNKNOWN;
+    private int directionAudioRight = DirectionCheckAnalyzer.AUDIO_UNKNOWN;
     private String latestPublicReport = "";
     private String latestShellReport = "";
+    private String latestDiagnosticsReport = "";
     private String pendingAction;
     private IXm5ShizukuService service;
     private boolean serviceBound;
     private boolean bindRequested;
     private boolean destroyed;
+    private boolean shellBusy;
     private boolean suppressSwitchChanges;
     private boolean lastSpatialEnabled;
+    private boolean spatialStateKnown;
     private boolean lastHeadTrackingEnabled;
     private boolean headTrackingStateKnown;
+    private boolean headTrackingAvailabilityKnown;
+    private boolean lastHeadTrackingAvailable;
 
     private final Shizuku.UserServiceArgs serviceArgs = new Shizuku.UserServiceArgs(
             new ComponentName(BuildConfig.APPLICATION_ID, Xm5ShizukuService.class.getName()))
             .processNameSuffix("xm5_shell")
             .debuggable(BuildConfig.DEBUG)
-            .version(2)
+            .version(5)
             .tag("xm5_audio_v1");
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
@@ -139,11 +185,26 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        preferences = getSharedPreferences("audio_preferences", MODE_PRIVATE);
         buildUi();
+        audioManager = getSystemService(AudioManager.class);
+        if (audioManager != null) {
+            audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler);
+            if (Build.VERSION.SDK_INT >= 33) {
+                try {
+                    spatialStateObserver = new SpatialStateObserver(audioManager, mainHandler::post,
+                            this::refreshPublicDiagnostics);
+                } catch (Throwable ignored) {
+                    spatialStateObserver = null;
+                }
+            }
+        }
         Shizuku.addBinderReceivedListener(binderReceivedListener);
         Shizuku.addBinderDeadListener(binderDeadListener);
         Shizuku.addRequestPermissionResultListener(permissionListener);
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= 31
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQUEST_BLUETOOTH);
         }
         refreshPublicDiagnostics();
@@ -158,9 +219,9 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(20), dp(24), dp(20), dp(32));
         scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
 
-        TextView title = text("XM5 空间音频助手", 28, INK, true);
+        TextView title = text("Sony 空间音频助手", 28, INK, true);
         root.addView(title);
-        TextView subtitle = text("Sony WF-1000XM5 · 无 Root · Shizuku 可选增强", 14, MUTED, false);
+        TextView subtitle = text("WF/WH-1000X 系列 · Android 8+ · 无 Root", 14, MUTED, false);
         subtitle.setPadding(0, dp(6), 0, dp(18));
         root.addView(subtitle);
 
@@ -215,10 +276,30 @@ public final class MainActivity extends Activity {
         shellCard.addView(shizukuReport);
         root.addView(shellCard, margins(-1, -2, 0, 0, 0, 14));
 
+        LinearLayout diagnosticsCard = card();
+        diagnosticsCard.addView(text("03  音频链路与姿态诊断", 18, INK, true));
+        diagnosticsCard.addView(text("只读 dumpsys 与 Spatializer 回调，不修改音效参数。", 13, MUTED, false),
+                margins(-1, -2, 0, 5, 0, 10));
+        diagnosticsButton = button("完整诊断：编码 / 格式 / 效果器 / 输出", true);
+        diagnosticsButton.setOnClickListener(v -> ensureShizukuThen("audioDiagnostics"));
+        diagnosticsCard.addView(diagnosticsButton, margins(-1, dp(52), 0, 0, 0, 8));
+        poseButton = button("测量 5 秒头部姿态更新率与回调间隔", false);
+        poseButton.setOnClickListener(v -> ensureShizukuThen("poseMeasure"));
+        diagnosticsCard.addView(poseButton, margins(-1, dp(52), 0, 0, 0, 8));
+        directionButton = button("头部方向诊断：正前方 / 左转 / 右转", false);
+        directionButton.setOnClickListener(v -> startDirectionCheck());
+        diagnosticsCard.addView(directionButton, margins(-1, dp(52), 0, 0, 0, 12));
+        diagnosticsReport = text("尚未执行音频链路诊断。测量姿态时请自然转动头部，重新居中仍使用上方按钮。", 12, INK, false);
+        diagnosticsReport.setTypeface(Typeface.MONOSPACE);
+        diagnosticsReport.setTextIsSelectable(true);
+        diagnosticsReport.setLineSpacing(0, 1.25f);
+        diagnosticsCard.addView(diagnosticsReport);
+        root.addView(diagnosticsCard, margins(-1, -2, 0, 0, 0, 14));
+
         TextView limits = text(
                 "边界说明\n"
                         + "• 本 App 不读取 /dev/hidraw，不申请 Root。\n"
-                        + "• 只能开启 ROM 已有能力，不能补装 XM5 驱动。\n"
+                        + "• 只能开启 ROM 已有能力，不能补装耳机驱动。\n"
                         + "• 本版不处理其他音乐或视频 App 的音频。\n"
                         + "• 它不是 Sony 360 Reality Audio，也不等同于杜比全景声。\n"
                         + "• 建议测试时使用经典蓝牙/A2DP，并先在 Sound Connect 更新耳机固件。",
@@ -240,7 +321,11 @@ public final class MainActivity extends Activity {
         spatialSwitch.setMinHeight(dp(54));
         spatialSwitch.setBackground(rounded(Color.rgb(238, 240, 255), 14));
         spatialSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!suppressSwitchChanges) ensureShizukuThen(isChecked ? "spatialOn" : "spatialOff");
+            if (!suppressSwitchChanges) {
+                preferences.edit().putBoolean("desired_spatial", isChecked)
+                        .putBoolean("has_desired_spatial", true).apply();
+                ensureShizukuThen(isChecked ? "spatialOn" : "spatialOff");
+            }
         });
         parent.addView(spatialSwitch, margins(-1, -2, 0, 0, 0, 4));
         parent.addView(text("独立控制 Android Spatializer 空间音频偏好。", 12, MUTED, false),
@@ -255,12 +340,45 @@ public final class MainActivity extends Activity {
         headTrackingSwitch.setMinHeight(dp(54));
         headTrackingSwitch.setBackground(rounded(Color.rgb(231, 246, 242), 14));
         headTrackingSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!suppressSwitchChanges) ensureShizukuThen(isChecked ? "headOn" : "headOff");
+            if (!suppressSwitchChanges) {
+                preferences.edit().putBoolean("desired_head", isChecked)
+                        .putBoolean("has_desired_head", true).apply();
+                ensureShizukuThen(isChecked ? "headOn" : "headOff");
+            }
         });
         parent.addView(headTrackingSwitch, margins(-1, -2, 0, 0, 0, 4));
-        parent.addView(text("独立控制 XM5 头 tracker 与跟踪模式；实际听感需要空间音频输出。", 12, MUTED, false),
+        parent.addView(text("独立控制兼容索尼头 tracker 与跟踪模式；实际听感需要空间音频输出。", 12, MUTED, false),
+                margins(-1, -2, 4, 0, 4, 8));
+
+        autoRestoreSwitch = new Switch(this);
+        autoRestoreSwitch.setText("自动恢复（可选）");
+        autoRestoreSwitch.setTextSize(15);
+        autoRestoreSwitch.setTextColor(INK);
+        autoRestoreSwitch.setPadding(dp(14), dp(4), dp(14), dp(4));
+        autoRestoreSwitch.setChecked(preferences.getBoolean("auto_restore", false));
+        autoRestoreSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            preferences.edit().putBoolean("auto_restore", isChecked).apply();
+            if (isChecked) {
+                captureMissingDesiredStates();
+                maybeAutoDiagnose();
+            }
+        });
+        parent.addView(autoRestoreSwitch, margins(-1, -2, 0, 0, 0, 2));
+        parent.addView(text("仅在输出重连或返回 App 时重试；不做后台循环。暂停播放时仍可能显示“当前输出不可用”。", 12, MUTED, false),
                 margins(-1, -2, 4, 0, 4, 12));
         syncSwitchStates();
+    }
+
+    private void captureMissingDesiredStates() {
+        if (!preferences.getBoolean("auto_restore", false)) return;
+        if (spatialStateKnown && !preferences.getBoolean("has_desired_spatial", false)) {
+            preferences.edit().putBoolean("desired_spatial", lastSpatialEnabled)
+                    .putBoolean("has_desired_spatial", true).apply();
+        }
+        if (headTrackingStateKnown && !preferences.getBoolean("has_desired_head", false)) {
+            preferences.edit().putBoolean("desired_head", lastHeadTrackingEnabled)
+                    .putBoolean("has_desired_head", true).apply();
+        }
     }
 
     private void syncSwitchStates() {
@@ -268,7 +386,13 @@ public final class MainActivity extends Activity {
         suppressSwitchChanges = true;
         spatialSwitch.setChecked(lastSpatialEnabled);
         headTrackingSwitch.setChecked(lastHeadTrackingEnabled);
-        headTrackingSwitch.setText(headTrackingStateKnown ? "头部跟踪" : "头部跟踪（待深度检测）");
+        if (!headTrackingStateKnown) {
+            headTrackingSwitch.setText("头部跟踪（待深度检测）");
+        } else if (lastHeadTrackingEnabled && headTrackingAvailabilityKnown && !lastHeadTrackingAvailable) {
+            headTrackingSwitch.setText("头部跟踪（已开启·当前输出不可用）");
+        } else {
+            headTrackingSwitch.setText("头部跟踪");
+        }
         suppressSwitchChanges = false;
     }
 
@@ -277,6 +401,12 @@ public final class MainActivity extends Activity {
         if (enabled != null) {
             lastHeadTrackingEnabled = enabled;
             headTrackingStateKnown = true;
+            captureMissingDesiredStates();
+        }
+        Boolean available = SwitchStateParser.parseHeadTrackingCurrentlyActive(report);
+        if (available != null) {
+            lastHeadTrackingAvailable = available;
+            headTrackingAvailabilityKnown = true;
         }
         syncSwitchStates();
     }
@@ -289,13 +419,25 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (destroyed) return;
                 PublicDiagnostics.Snapshot snapshot = holder.snapshot;
-                lastSpatialEnabled = snapshot.spatializerEnabled;
+                if (snapshot.spatializerStateRead) {
+                    lastSpatialEnabled = snapshot.spatializerEnabled;
+                    spatialStateKnown = true;
+                    lastHeadTrackingAvailable = snapshot.headTrackerAvailable;
+                    headTrackingAvailabilityKnown = true;
+                }
+                captureMissingDesiredStates();
                 syncSwitchStates();
                 latestPublicReport = snapshot.report;
                 publicReport.setText(latestPublicReport);
                 if (snapshot.headTrackerAvailable) {
                     summary.setText("系统报告：头部跟踪当前可用");
                     summary.setTextColor(TEAL);
+                } else if (snapshot.spatializerEnabled && !snapshot.spatializerAvailable) {
+                    summary.setText("偏好仍开启：当前输出暂不可用（暂停播放或路由变化）");
+                    summary.setTextColor(ACCENT);
+                } else if (headTrackingStateKnown && lastHeadTrackingEnabled && !lastHeadTrackingAvailable) {
+                    summary.setText("头部跟踪偏好仍开启：当前输出暂不可用");
+                    summary.setTextColor(ACCENT);
                 } else if (snapshot.publicHeadSensorVisible) {
                     summary.setText("检测到公开头部传感器，可继续开发独立播放器");
                     summary.setTextColor(TEAL);
@@ -303,7 +445,7 @@ public final class MainActivity extends Activity {
                     summary.setText("普通接口：系统未声明空间音频能力，继续 Shizuku 复核");
                     summary.setTextColor(ACCENT);
                 } else {
-                    summary.setText("普通接口：尚未确认 XM5 头部跟踪，继续 Shizuku 复核");
+                    summary.setText("普通接口：尚未确认索尼头部跟踪，继续 Shizuku 复核");
                     summary.setTextColor(ACCENT);
                 }
             });
@@ -315,6 +457,7 @@ public final class MainActivity extends Activity {
         pendingAction = action;
         try {
             if (!Shizuku.pingBinder()) {
+                pendingAction = null;
                 syncSwitchStates();
                 showShizukuHelp();
                 return;
@@ -365,6 +508,100 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void startDirectionCheck() {
+        directionBaseline = null;
+        directionLeft = null;
+        directionRight = null;
+        directionAudioLeft = DirectionCheckAnalyzer.AUDIO_UNKNOWN;
+        directionAudioRight = DirectionCheckAnalyzer.AUDIO_UNKNOWN;
+        showDirectionInstruction(1);
+    }
+
+    private void showDirectionInstruction(int stage) {
+        directionStage = stage;
+        String title;
+        String message;
+        String action;
+        if (stage == 1) {
+            title = "第 1 步：正前方校准";
+            message = "手机固定在正前方，面部正对手机。需要时先使用上方“重新居中”，然后保持头部不动，测量 3 秒。";
+            action = "directionBaseline";
+        } else if (stage == 2) {
+            title = "第 2 步：向左转头";
+            message = "保持手机不动，缓慢向左转头约 45°并保持，注意哪只耳朵更响。点击开始测量 3 秒，结束后选择听感。";
+            action = "directionLeft";
+        } else {
+            title = "第 3 步：向右转头";
+            message = "保持手机不动，缓慢向右转头约 45°并保持，注意哪只耳朵更响。点击开始测量 3 秒，结束后选择听感。";
+            action = "directionRight";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("开始测量", (dialog, which) -> {
+                    directionStage = stage;
+                    ensureShizukuThen(action);
+                })
+                .setNegativeButton("取消诊断", (dialog, which) -> directionStage = 0)
+                .setOnCancelListener(dialog -> directionStage = 0)
+                .show();
+    }
+
+    private void handleDirectionResult(String result) {
+        DirectionCheckAnalyzer.PoseSummary summary = DirectionCheckAnalyzer.parse(result);
+        if (summary == null) {
+            directionStage = 0;
+            latestDiagnosticsReport = result;
+            diagnosticsReport.setText(result);
+            return;
+        }
+        if (directionStage == 1) {
+            directionBaseline = summary;
+            showDirectionInstruction(2);
+        } else if (directionStage == 2) {
+            directionLeft = summary;
+            askDirectionAudio(2);
+        } else if (directionStage == 3) {
+            directionRight = summary;
+            askDirectionAudio(3);
+        } else {
+            latestDiagnosticsReport = "诊断阶段状态异常，请重新开始。";
+            diagnosticsReport.setText(latestDiagnosticsReport);
+        }
+    }
+
+    private void askDirectionAudio(int stage) {
+        String turn = stage == 2 ? "左转" : "右转";
+        new AlertDialog.Builder(this)
+                .setTitle(turn + "时的听感")
+                .setMessage("在保持" + turn + "姿势时，哪只耳朵的声音更突出？")
+                .setPositiveButton("左耳更响", (dialog, which) ->
+                        onDirectionAudio(stage, DirectionCheckAnalyzer.AUDIO_LEFT))
+                .setNeutralButton("右耳更响", (dialog, which) ->
+                        onDirectionAudio(stage, DirectionCheckAnalyzer.AUDIO_RIGHT))
+                .setNegativeButton("差不多", (dialog, which) ->
+                        onDirectionAudio(stage, DirectionCheckAnalyzer.AUDIO_SIMILAR))
+                .setOnCancelListener(dialog -> directionStage = 0)
+                .show();
+    }
+
+    private void onDirectionAudio(int stage, int audio) {
+        if (stage == 2) {
+            directionAudioLeft = audio;
+            showDirectionInstruction(3);
+        } else if (stage == 3) {
+            directionAudioRight = audio;
+            finishDirectionCheck();
+        }
+    }
+
+    private void finishDirectionCheck() {
+        latestDiagnosticsReport = DirectionCheckAnalyzer.analyze(directionBaseline, directionLeft,
+                directionRight, directionAudioLeft, directionAudioRight);
+        diagnosticsReport.setText(latestDiagnosticsReport);
+        directionStage = 0;
+    }
+
     private void executeShell(String action) {
         if (destroyed) return;
         final IXm5ShizukuService target = service;
@@ -374,7 +611,15 @@ public final class MainActivity extends Activity {
         }
         pendingAction = null;
         setShellBusy(true);
-        shizukuReport.setText("正在与 Android 音频系统通信…");
+        if ("audioDiagnostics".equals(action)) {
+            diagnosticsReport.setText("正在读取蓝牙、音频策略、AudioFlinger 与 Spatializer 状态…");
+        } else if ("poseMeasure".equals(action)) {
+            diagnosticsReport.setText("正在测量 5 秒姿态回调间隔与处理耗时，请自然转动头部…");
+        } else if (action.startsWith("direction")) {
+            diagnosticsReport.setText("正在采集 3 秒姿态数据，请保持当前测试姿势…");
+        } else {
+            shizukuReport.setText("正在与 Android 音频系统通信…");
+        }
         try {
             io.execute(() -> {
                 String result;
@@ -400,6 +645,34 @@ public final class MainActivity extends Activity {
                             result = target.setHeadTrackingEnabled(false)
                                     + "\n\n—— 操作后深度检测 ——\n" + target.diagnose();
                             break;
+                        case "audioDiagnostics":
+                            result = target.runAudioDiagnostics();
+                            break;
+                        case "poseMeasure":
+                            result = target.measureHeadPose(5000);
+                            break;
+                        case "restorePreferences":
+                            StringBuilder restore = new StringBuilder("【自动恢复与状态复核】\n");
+                            if (preferences.getBoolean("has_desired_spatial", false)) {
+                                restore.append("—— 空间音频偏好 ——\n")
+                                        .append(target.setSpatializerEnabled(
+                                                preferences.getBoolean("desired_spatial", true)))
+                                        .append('\n');
+                            }
+                            if (preferences.getBoolean("has_desired_head", false)) {
+                                restore.append("—— 头部跟踪偏好 ——\n")
+                                        .append(target.setHeadTrackingEnabled(
+                                                preferences.getBoolean("desired_head", true)))
+                                        .append('\n');
+                            }
+                            restore.append("—— 恢复后深度检测 ——\n").append(target.diagnose());
+                            result = restore.toString();
+                            break;
+                        case "directionBaseline":
+                        case "directionLeft":
+                        case "directionRight":
+                            result = target.measureDirectionPose(3000);
+                            break;
                         case "diagnose":
                             result = target.diagnose();
                             break;
@@ -415,8 +688,15 @@ public final class MainActivity extends Activity {
                 String finalResult = result;
                 runOnUiThread(() -> {
                     if (destroyed) return;
-                    showShellResult(finalResult);
-                    updateHeadTrackingState(finalResult);
+                    if (action.startsWith("direction")) {
+                        handleDirectionResult(finalResult);
+                    } else if ("audioDiagnostics".equals(action) || "poseMeasure".equals(action)) {
+                        latestDiagnosticsReport = finalResult;
+                        diagnosticsReport.setText(finalResult);
+                    } else {
+                        showShellResult(finalResult);
+                        updateHeadTrackingState(finalResult);
+                    }
                     setShellBusy(false);
                     refreshPublicDiagnostics();
                 });
@@ -436,10 +716,15 @@ public final class MainActivity extends Activity {
     }
 
     private void setShellBusy(boolean busy) {
+        shellBusy = busy;
         spatialSwitch.setEnabled(!busy);
         headTrackingSwitch.setEnabled(!busy);
+        autoRestoreSwitch.setEnabled(!busy);
         shellDiagnoseButton.setEnabled(!busy);
         recenterButton.setEnabled(!busy);
+        diagnosticsButton.setEnabled(!busy);
+        poseButton.setEnabled(!busy);
+        directionButton.setEnabled(!busy);
         if (busy) shizukuStatus.setText("Shizuku 操作进行中…");
         else updateShizukuStatus();
     }
@@ -471,9 +756,9 @@ public final class MainActivity extends Activity {
 
     private void showShizukuHelp() {
         String message = "1. 安装 Shizuku 13 或更高版本。\n\n"
-                + "2. 在小米手机的开发者选项中开启“无线调试”，按 Shizuku 指引完成配对并启动。\n\n"
+                + "2. 在手机的开发者选项中开启“无线调试”（旧 Android 可用电脑 ADB），按 Shizuku 指引启动。\n\n"
                 + "3. 返回本 App，允许 Shizuku 授权。手机重启后通常需要重新启动 Shizuku。\n\n"
-                + "4. 连接 XM5 后先点“仅做 Shizuku 深度检测”，确认系统是否已关联头 tracker，再尝试开启。\n\n"
+                + "4. 连接兼容的索尼耳机后先点“仅做 Shizuku 深度检测”，确认系统是否已关联头 tracker，再尝试开启。\n\n"
                 + "Shizuku 使用 ADB shell 身份，不是 Root，也不能读取本方案排除的 hidraw 设备。";
         new AlertDialog.Builder(this)
                 .setTitle("Shizuku 配置")
@@ -498,10 +783,11 @@ public final class MainActivity extends Activity {
     }
 
     private void copyReport() {
-        String text = "XM5 空间音频助手诊断报告\n\n" + latestPublicReport
-                + "\n\n" + (latestShellReport.isEmpty() ? "未执行 Shizuku 检测" : latestShellReport);
+        String text = "Sony 空间音频助手诊断报告\n\n" + latestPublicReport
+                + "\n\n" + (latestShellReport.isEmpty() ? "未执行 Shizuku 检测" : latestShellReport)
+                + "\n\n" + (latestDiagnosticsReport.isEmpty() ? "未执行音频链路诊断" : latestDiagnosticsReport);
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        clipboard.setPrimaryClip(ClipData.newPlainText("XM5 诊断报告", text));
+        clipboard.setPrimaryClip(ClipData.newPlainText("Sony 诊断报告", text));
         Toast.makeText(this, "诊断报告已复制（不含蓝牙 MAC 地址）", Toast.LENGTH_SHORT).show();
     }
 
@@ -556,6 +842,23 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         updateShizukuStatus();
+        refreshPublicDiagnostics();
+        maybeAutoDiagnose();
+    }
+
+    private void maybeAutoDiagnose() {
+        if (destroyed || shellBusy || pendingAction != null || directionStage != 0) return;
+        try {
+            if (Shizuku.pingBinder() && Shizuku.getUid() == 2000
+                    && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                boolean restore = preferences.getBoolean("auto_restore", false)
+                        && (preferences.getBoolean("has_desired_spatial", false)
+                        || preferences.getBoolean("has_desired_head", false));
+                bindAndRun(restore ? "restorePreferences" : "diagnose");
+            }
+        } catch (Throwable ignored) {
+            // A later manual refresh remains available when automatic inspection is not possible.
+        }
     }
 
     @Override
@@ -581,6 +884,13 @@ public final class MainActivity extends Activity {
         if (shouldUnbind) {
             try {
                 Shizuku.unbindUserService(serviceArgs, serviceConnection, true);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (audioManager != null) audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);
+        if (Build.VERSION.SDK_INT >= 33 && spatialStateObserver != null) {
+            try {
+                ((SpatialStateObserver) spatialStateObserver).close();
             } catch (Throwable ignored) {
             }
         }

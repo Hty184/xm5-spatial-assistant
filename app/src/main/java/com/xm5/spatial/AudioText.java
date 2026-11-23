@@ -41,6 +41,7 @@ final class AudioText {
         }
     }
 
+    @android.annotation.SuppressLint("InlinedApi")
     static boolean isBluetooth(int type) {
         return type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
                 || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO

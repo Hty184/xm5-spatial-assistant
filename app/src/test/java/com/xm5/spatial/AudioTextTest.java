@@ -18,13 +18,4 @@ public class AudioTextTest {
         assertFalse(AudioText.isBluetooth(2)); // TYPE_BUILTIN_SPEAKER
         assertTrue(AudioText.isBluetooth(8)); // TYPE_BLUETOOTH_A2DP
     }
-
-    @Test
-    public void targetMatchingAcceptsOnlyWf1000Xm5() {
-        assertTrue(ShellAudioController.isWf1000Xm5Name("WF-1000XM5"));
-        assertTrue(ShellAudioController.isWf1000Xm5Name("Sony WF 1000XM5"));
-        assertFalse(ShellAudioController.isWf1000Xm5Name("WH-1000XM5"));
-        assertFalse(ShellAudioController.isWf1000Xm5Name("XM5"));
-        assertFalse(ShellAudioController.isWf1000Xm5Name("WF-1000XM4"));
-    }
 }

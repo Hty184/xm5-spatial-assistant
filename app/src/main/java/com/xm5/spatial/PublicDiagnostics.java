@@ -19,12 +19,13 @@ import java.util.Locale;
 final class PublicDiagnostics {
     static final class Snapshot {
         String report = "";
-        int immersiveLevel = Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE;
+        int immersiveLevel = 0;
         boolean spatializerEnabled;
         boolean spatializerAvailable;
         boolean headTrackerAvailable;
         boolean publicHeadSensorVisible;
         int bluetoothOutputCount;
+        boolean spatializerStateRead;
     }
 
     private PublicDiagnostics() {}
@@ -46,12 +47,15 @@ final class PublicDiagnostics {
             return snapshot;
         }
 
-        try {
+        if (Build.VERSION.SDK_INT < 33) {
+            out.append("Spatializer: 需要 Android 13 或更高版本；当前仅提供基础设备检测。\n\n");
+        } else try {
             Spatializer spatializer = audio.getSpatializer();
             snapshot.immersiveLevel = spatializer.getImmersiveAudioLevel();
             snapshot.spatializerEnabled = spatializer.isEnabled();
             snapshot.spatializerAvailable = spatializer.isAvailable();
             snapshot.headTrackerAvailable = spatializer.isHeadTrackerAvailable();
+            snapshot.spatializerStateRead = true;
             out.append("Spatializer 支持等级: ").append(AudioText.immersiveLevel(snapshot.immersiveLevel)).append('\n');
             out.append("空间音频开关: ").append(yesNo(snapshot.spatializerEnabled)).append('\n');
             out.append("当前输出可空间化: ").append(yesNo(snapshot.spatializerAvailable)).append('\n');
@@ -63,7 +67,9 @@ final class PublicDiagnostics {
         try {
             SensorManager sensors = context.getSystemService(SensorManager.class);
             List<Sensor> matches = new ArrayList<>();
-            if (sensors != null) {
+            if (Build.VERSION.SDK_INT < 33) {
+                out.append("头部跟踪传感器: 需要 Android 13 或更高版本。\n");
+            } else if (sensors != null) {
                 Sensor defaultSensor = sensors.getDefaultSensor(37); // Sensor.TYPE_HEAD_TRACKER
                 if (defaultSensor != null) matches.add(defaultSensor);
                 for (Sensor sensor : sensors.getSensorList(Sensor.TYPE_ALL)) {
@@ -77,7 +83,7 @@ final class PublicDiagnostics {
             for (Sensor sensor : matches) {
                 out.append("  - ").append(sensor.getName()).append(" / ").append(sensor.getVendor()).append('\n');
             }
-            if (matches.isEmpty()) {
+            if (Build.VERSION.SDK_INT >= 33 && matches.isEmpty()) {
                 out.append("  说明: 无 Root 的独立播放器路线当前不可用。\n");
             }
         } catch (Throwable error) {
@@ -85,7 +91,8 @@ final class PublicDiagnostics {
         }
 
         out.append("\n【当前音频输出】\n");
-        boolean bluetoothPermission = context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+        boolean bluetoothPermission = Build.VERSION.SDK_INT < 31
+                || context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
                 == PackageManager.PERMISSION_GRANTED;
         out.append("附近设备权限: ").append(bluetoothPermission ? "已授予" : "未授予（部分名称可能不可见）").append('\n');
         try {
@@ -106,7 +113,7 @@ final class PublicDiagnostics {
         } else if (snapshot.publicHeadSensorVisible) {
             out.append("检测到公开头部传感器，可进一步开发无 Root 独立播放器。\n");
         } else {
-            out.append("普通接口未确认 XM5 头部跟踪可用。请继续执行 Shizuku 检测；这不会修改系统。\n");
+            out.append("普通接口未确认兼容的索尼头部跟踪。请继续执行 Shizuku 检测；这不会修改系统。\n");
         }
         snapshot.report = out.toString();
         return snapshot;

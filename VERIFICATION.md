@@ -1,48 +1,55 @@
 # 构建与验证记录
 
-日期：2026-11-22（Asia/Shanghai）
+日期：2026-11-23（Asia/Shanghai）
 
-## 交付物
+## v0.4.0 本地交付物
 
-- 文件：`dist/XM5-Spatial-Assistant-v0.2.0-debug.apk`
-- 包名：`com.xm5.spatial`
-- 版本：`0.2.0`（versionCode 2）
-- 大小：2,464,991 字节
-- SHA-256：`E6D0B89ACD42E8EDCE7B4A47AD573568DCAF0A4CF4D4B876155F874CB2C621E4`
-- 签名：Android Debug 证书；`apksigner verify` 通过。仅用于个人测试，不是商店发布签名。
+- 文件：`dist/XM5-Spatial-Assistant-v0.4.0-debug.apk`
+- 包名：`com.xm5.spatial`（仅为兼容既有安装，功能已扩展到 WF/WH-1000X 系列）
+- 版本：`0.4.0`（versionCode 5）
+- 大小：930,355 字节
+- SHA-256：`F045F5A7790F26B8D0B3085D6D95C045824A90FDB86BCDC60D7D2A24104EB6F3`
+- 签名：Android Debug 证书；`apksigner verify` 通过，仅用于个人测试。
+- 已安装到手机；源码与 APK 作为 v0.4.0 版本交付。
 
-## 已完成的本地验证
+## 通用化内容
+
+- 支持 WF-1000X/M 与 WH-1000X/M 系列名称匹配，包括原始 1000X 和各 M 后缀型号。
+- 设备必须同时通过名称匹配和 `hasHeadTracker()`；老型号可安装和诊断，但不伪造头部跟踪能力。
+- 多个索尼目标并存时拒绝任选设备，避免误操作。
+- 基础界面兼容 Android 8.0+（API 26）；Spatializer 与 Shizuku 系统控制仅在受支持版本加载，旧版本返回明确提示。
+- 去除 XM5 与 HyperOS 专属提示；其他 ROM 无法读取的 dump 字段显示未知，不输出原始错误内容。
+
+## 状态 bug 修复
+
+- 开关只表示所选索尼设备的偏好，不再被暂停播放、路由变化或暂时 DISABLED 强制改成关闭。
+- 当前输出可用性、当前跟踪模式和设备偏好分开显示。
+- 多输出报告按设备块解析，多个索尼目标不合并状态。
+- 返回前台自动做只读复核；设备与 Spatializer 状态变化会刷新公开快照。
+- 自动恢复可选且默认关闭，仅保存已确认状态；状态未知或读取失败时不允许写入默认偏好，避免错误关闭空间音频。
+- 首次开启自动恢复后，各状态首次确认时补全初始偏好，避免永远只诊断不恢复。
+- 自动恢复仅针对兼容索尼输出重连或返回 App，不做后台 watchdog，不与系统持续抢状态。
+- Shizuku 未运行时清除旧 pendingAction，重新启动后不再阻塞自动检测。
+
+## 本地验证
 
 - `:app:assembleDebug`：通过。
-- `:app:testDebugUnitTest`：2 个测试类共 6 个测试，0 failure，0 error。
-  - 头部跟踪模式文本映射；
-  - 蓝牙输出类型识别；
-  - 仅匹配 WF-1000XM5，拒绝 WH-1000XM5、笼统 XM5 和 XM4；
-  - 独立头部跟踪开关的开启、关闭、厂商模式和不可信报告解析。
-- `:app:lintDebug`：通过，0 error。剩余 3 个非阻断警告，分别为 Gradle 补丁版本、AndroidX Annotation 新版本提示和备份属性版本提示。
+- `:app:testDebugUnitTest`：5 个测试类共 37 个测试，0 failure，0 error。
+  - WF/WH-1000X 系列匹配与拒绝无关型号；
+  - 空间音频/头部跟踪模式与蓝牙输出类型；
+  - 独立开关偏好、暂停状态、多设备状态及不可用状态解析；
+  - 真实格式的蓝牙编码、混音格式、输出句柄与效果器解析；
+  - 空间线程路由、零输出流与效果记录边界；
+  - 三步方向诊断的 20 个场景与异常输入。
+- `:app:lintDebug`：通过，0 error。
 - APK 权限：仅 `BLUETOOTH_CONNECT` 和 Shizuku `API_V23`；无 `INTERNET`。
-- 源码检查：无 `su`、`ProcessBuilder`、`Runtime.exec` 或 hidraw 读取。
-- 无 Root 防护：App 端检查 `Shizuku.getUid()==2000`，服务端再次检查 `Process.myUid()==2000`。
-- 设备防护：仅操作名称明确匹配 WF-1000XM5 的候选，不退回其他耳机或输出。
-- 状态防护：开关以系统回读为准，设置后短暂重试，失败时恢复实际状态。
+- 无 `su`、无 hidraw。只读 dump 有 4 MiB 上限和 8 秒整体超时，错误不携带原始 dump，报告不输出原始 MAC 地址。
+- App 端与服务端均限制 UID 2000；姿态监听注册后清理，音频设备与 Spatializer 观察者在销毁时注销。
 
-## 真机验证记录
+## 真机与延迟边界
 
-设备：小米 15（24129PN74C）、HyperOS 4、Android 17；耳机：WF-1000XM5，固件 6.1.0。
+早期版本已在小米 15 / HyperOS 4 / Android 17 与 WF-1000XM5 固件 6.1.0 上验证空间音频和 RELATIVE_WORLD；v0.2.0 的独立开关由用户确认有效。
 
-v0.1.0 已确认：
+v0.3.x 未安装到手机。v0.4.0 已安装到手机；通用匹配、状态刷新、自动恢复和方向诊断仍建议按具体耳机与 ROM 做进一步真机验证。
 
-- Spatializer 支持等级为 MULTICHANNEL；
-- 空间音频开关与当前输出可用性均为“是”；
-- WF-1000XM5 / Bluetooth A2DP 已关联头 tracker；
-- 头 tracker 已开启，头部跟踪当前可用；
-- 当前跟踪模式可进入 RELATIVE_WORLD，支持模式为 [1]。
-
-v0.2.0 已安装到同一设备，用户手动确认两个独立开关按钮有效。
-
-## 结果解释边界
-
-- 必须先执行普通检测和 Shizuku 深度检测。
-- 查询失败返回 `INCONCLUSIVE`，不能当成确认不支持。
-- 头部跟踪的 `DEVICE_SETTING_VERIFIED` 仍带有 `ROUTE_VERIFICATION=LIMITED`，需实际播放确认音频路由和效果。
-- 只有公开头部传感器检测通过后，才应继续开发无 Root 独立空间播放器。
+延迟指标严格区分姿态回调间隔、处理耗时、AudioPolicy 缓冲、AudioFlinger 写延迟及无法直接测量的端到端跟踪延迟。

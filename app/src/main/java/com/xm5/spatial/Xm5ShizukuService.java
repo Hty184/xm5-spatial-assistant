@@ -1,12 +1,15 @@
 package com.xm5.spatial;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
+import android.os.Build;
 import android.os.Process;
 
 /**
  * Shizuku user service restricted to ADB shell (UID 2000). Root identities are refused.
  * Shizuku user-service processes are not subject to non-SDK API restrictions.
  */
+@SuppressLint("NewApi") // Every privileged operation is guarded by checkPreconditions() at runtime.
 public final class Xm5ShizukuService extends IXm5ShizukuService.Stub {
     private final Context context;
 
@@ -62,7 +65,44 @@ public final class Xm5ShizukuService extends IXm5ShizukuService.Stub {
         }
     }
 
+    @Override
+    public String runAudioDiagnostics() {
+        String precondition = checkPreconditions();
+        if (precondition != null) return precondition;
+        try {
+            return ShellAudioDiagnostics.run(context);
+        } catch (Throwable error) {
+            return "OUTCOME=ERROR\n" + PublicDiagnostics.shortError(error);
+        }
+    }
+
+    @Override
+    public String measureHeadPose(int durationMs) {
+        String precondition = checkPreconditions();
+        if (precondition != null) return precondition;
+        try {
+            return HeadPoseMeasurement.measure(context, durationMs);
+        } catch (Throwable error) {
+            return "OUTCOME=ERROR\n" + PublicDiagnostics.shortError(error);
+        }
+    }
+
+    @Override
+    public String measureDirectionPose(int durationMs) {
+        String precondition = checkPreconditions();
+        if (precondition != null) return precondition;
+        try {
+            return DirectionPoseMeasurement.measure(context, durationMs);
+        } catch (Throwable error) {
+            return "OUTCOME=ERROR\n" + PublicDiagnostics.shortError(error);
+        }
+    }
+
     private String checkPreconditions() {
+        if (Build.VERSION.SDK_INT < 33) {
+            return "OUTCOME=UNSUPPORTED_ANDROID_VERSION\n"
+                    + "Spatializer 系统控制需要 Android 13 或更高版本；基础检测仍可使用。";
+        }
         if (Process.myUid() != 2000) {
             return "OUTCOME=UNSUPPORTED_IDENTITY\n"
                     + "服务 UID=" + Process.myUid() + "，本 App 仅允许 ADB shell（UID 2000）。\n"

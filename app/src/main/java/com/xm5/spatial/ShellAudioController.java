@@ -1,5 +1,6 @@
 package com.xm5.spatial;
 
+import androidx.annotation.RequiresApi;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.media.AudioDeviceInfo;
@@ -12,9 +13,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** Calls existing Android audio-system capabilities from a Shizuku shell service. */
+@RequiresApi(33)
 @SuppressLint("PrivateApi")
 final class ShellAudioController {
     private ShellAudioController() {}
@@ -61,22 +62,22 @@ final class ShellAudioController {
         if (trackers.isEmpty()) {
             if (outputs.length == 0) {
                 out.append("\nOUTCOME=NO_OUTPUT_DEVICES\n");
-                out.append("结论: 当前没有可查询的音频输出，无法判断 XM5 能力。\n");
+                out.append("结论: 当前没有可查询的音频输出，无法判断索尼设备能力。\n");
             } else if (failedQueries > 0) {
                 out.append("\nOUTCOME=INCONCLUSIVE\n");
                 out.append("结论: 无法完整判定设备关联状态（成功查询 ").append(successfulQueries)
                         .append(" 个，失败 ").append(failedQueries).append(" 个）。\n");
-                out.append("查询失败不能等同于“不支持”，请先排除 HyperOS 权限或接口差异。\n");
+                out.append("查询失败不能等同于“不支持”，请先排除当前 ROM 的权限或接口差异。\n");
             } else {
                 out.append("\nOUTCOME=NO_ASSOCIATED_TRACKER\n");
                 out.append("结论: 所有输出均查询成功，系统没有报告已关联的头部跟踪设备。\n");
-                out.append("此时不能靠 App 强行补出 XM5 驱动；请勿把其他开关当成头部跟踪。\n");
+                out.append("此时不能靠 App 强行补出耳机驱动；请勿把其他开关当成头部跟踪。\n");
             }
         } else {
             out.append("\nOUTCOME=CANDIDATES_FOUND\n");
             out.append("结论: 检测到 ").append(trackers.size()).append(" 个头 tracker 候选。\n");
             if (failedQueries > 0) out.append("另有 ").append(failedQueries).append(" 个输出查询失败，结果并不完整。\n");
-            out.append("开启操作只会选择名称明确匹配 WF-1000XM5 的设备，不会使用其他耳机代替。\n");
+            out.append("开启操作只会选择 WF/WH-1000X 系列且已关联头 tracker 的设备，不会使用其他耳机代替。\n");
         }
         return out.toString();
     }
@@ -95,27 +96,32 @@ final class ShellAudioController {
         out.append("系统回读开关: ").append(yesNo(actual)).append('\n');
         out.append("当前输出可空间化: ").append(yesNo(spatializer.isAvailable())).append('\n');
         if (actual != enabled) {
-            out.append("系统未接受该设置。小米 ROM 可能拒绝 shell 权限或不支持此能力。\n");
+            out.append("系统未接受该设置。当前 ROM 可能拒绝 shell 权限或不支持此能力。\n");
         } else if (enabled && !spatializer.isAvailable()) {
-            out.append("偏好已开启，但当前音频输出仍不可空间化；请确认 XM5 通过经典蓝牙/A2DP 连接。\n");
+            out.append("偏好已开启，但当前音频输出仍不可空间化；请确认索尼耳机通过经典蓝牙/A2DP 连接。\n");
         }
         return out.toString();
     }
 
     static String setHeadTrackingEnabled(Context context, boolean enabled) throws Exception {
         Spatializer spatializer = spatializer(context);
-        SelectionResult selection = selectXm5HeadTracker(context, spatializer);
+        SelectionResult selection = selectSonyHeadTracker(context, spatializer);
+        if (selection.ambiguous) {
+            return "OUTCOME=AMBIGUOUS_SONY_DEVICES\n"
+                    + "检测到多个兼容的索尼头部跟踪设备：" + selection.candidateNames + "\n"
+                    + "为避免误操作其他耳机，本次未修改设置。请只保留一个目标设备后重试。";
+        }
         AudioDeviceInfo selected = selection.device;
         if (selected == null) {
-            return "OUTCOME=XM5_NOT_FOUND\n"
-                    + "当前输出中没有明确识别到 WF-1000XM5 头部跟踪设备。\n"
+            return "OUTCOME=SONY_DEVICE_NOT_FOUND\n"
+                    + "当前输出中没有明确识别到 WF/WH-1000X 系列头部跟踪设备。\n"
                     + "查询成功 " + selection.successfulQueries + " 个，失败 " + selection.failedQueries + " 个。\n"
                     + (selection.totalOutputs == 0
                             ? "当前没有音频输出，请先连接耳机。\n"
                             : selection.failedQueries > 0
                             ? "存在查询失败，因此无法断定系统不支持；请先查看深度检测报告。\n"
-                            : "所有输出均查询成功，但未找到名称明确匹配 WF-1000XM5 的目标。\n")
-                    + "未选择其他耳机或输出设备，未修改头部跟踪设置。";
+                            : "所有输出均查询成功，但未找到名称匹配且已关联头 tracker 的索尼目标。\n")
+                    + "未选择其他品牌或型号的耳机，未修改头部跟踪设置。";
         }
 
         Object attributes = attributesFor(selected);
@@ -170,10 +176,10 @@ final class ShellAudioController {
         out.append("Spatializer 头部跟踪可用: ").append(yesNo(available)).append('\n');
         if (verified) {
             out.append("ROUTE_VERIFICATION=LIMITED\n");
-            out.append("已验证所选 WF-1000XM5 的设备设置，但模式/可用性是系统当前全局状态；");
+            out.append("已验证所选索尼设备的设置，但模式/可用性是系统当前全局状态；");
             out.append("仍需在实际播放中确认音频已路由到该耳机，不能仅凭此结果宣称功能完全生效。\n");
         } else {
-            out.append("设置未被系统完整接受或当前输出不可用，请保存报告用于定位 HyperOS 兼容性问题。\n");
+            out.append("设置未被系统完整接受或当前输出不可用，请保存报告用于定位当前 ROM 的兼容性问题。\n");
         }
         return out.toString();
     }
@@ -193,32 +199,31 @@ final class ShellAudioController {
     }
 
     @SuppressLint("MissingPermission")
-    private static SelectionResult selectXm5HeadTracker(Context context, Spatializer spatializer) {
+    private static SelectionResult selectSonyHeadTracker(Context context, Spatializer spatializer) {
         SelectionResult result = new SelectionResult();
         AudioDeviceInfo[] outputs = audio(context).getDevices(AudioManager.GET_DEVICES_OUTPUTS);
         result.totalOutputs = outputs.length;
+        StringBuilder candidates = new StringBuilder();
         for (AudioDeviceInfo device : outputs) {
             try {
                 Object attributes = attributesFor(device);
                 boolean hasTracker = (Boolean) invoke(spatializer, "hasHeadTracker",
                         new Class<?>[]{audioDeviceAttributesClass()}, attributes);
                 result.successfulQueries++;
-                if (hasTracker && isWf1000Xm5(device)) result.device = device;
+                if (hasTracker && SonyDeviceMatcher.isSony1000XSeries(
+                        String.valueOf(device.getProductName()))) {
+                    if (result.device != null) result.ambiguous = true;
+                    result.device = device;
+                    if (candidates.length() > 0) candidates.append("、");
+                    candidates.append(device.getProductName());
+                }
             } catch (Throwable error) {
                 result.failedQueries++;
             }
         }
+        result.candidateNames = candidates.toString();
+        if (result.ambiguous) result.device = null;
         return result;
-    }
-
-    private static boolean isWf1000Xm5(AudioDeviceInfo device) {
-        return isWf1000Xm5Name(String.valueOf(device.getProductName()));
-    }
-
-    static boolean isWf1000Xm5Name(String productName) {
-        String normalized = String.valueOf(productName).toLowerCase(Locale.US)
-                .replaceAll("[^a-z0-9]", "");
-        return normalized.contains("wf1000xm5");
     }
 
     private static Object attributesFor(AudioDeviceInfo device) throws Exception {
@@ -276,5 +281,7 @@ final class ShellAudioController {
         int successfulQueries;
         int failedQueries;
         int totalOutputs;
+        boolean ambiguous;
+        String candidateNames = "";
     }
 }

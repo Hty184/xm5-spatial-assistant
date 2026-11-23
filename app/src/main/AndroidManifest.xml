@@ -9,7 +9,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="XM5 空间音频助手"
+        android:label="Sony 空间音频助手"
         android:supportsRtl="true"
         android:theme="@style/Theme.Xm5Spatial">
         <activity

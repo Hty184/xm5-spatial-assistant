@@ -9,3 +9,4 @@ local.properties
 .DS_Store
 dist/
 .package-staging/
+.package-staging-*/
