@@ -24,7 +24,7 @@ final class AudioText {
             case -1: return "DISABLED（已关闭）";
             case 0: return "OTHER（厂商自定义模式）";
             case 1: return "RELATIVE_WORLD（相对环境）";
-            case 2: return "RELATIVE_DEVICE（相对设备）";
+            case 2: return "RELATIVE_DEVICE（相对设备/屏幕）";
             default: return "UNKNOWN / " + mode;
         }
     }

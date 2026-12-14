@@ -45,6 +45,7 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private static final int REQUEST_BLUETOOTH = 4104;
     private static final int REQUEST_SHIZUKU = 4105;
+    private static final int SHIZUKU_SERVICE_VERSION = 7;
     private static final int INK = Color.rgb(23, 32, 51);
     private static final int MUTED = Color.rgb(102, 112, 133);
     private static final int ACCENT = Color.rgb(70, 87, 217);
@@ -111,10 +112,10 @@ public final class MainActivity extends Activity {
 
     private final Shizuku.UserServiceArgs serviceArgs = new Shizuku.UserServiceArgs(
             new ComponentName(BuildConfig.APPLICATION_ID, Xm5ShizukuService.class.getName()))
-            .processNameSuffix("xm5_shell")
+            .processNameSuffix("xm5_audio")
             .debuggable(BuildConfig.DEBUG)
-            .version(5)
-            .tag("xm5_audio_v1");
+            .version(SHIZUKU_SERVICE_VERSION)
+            .tag("xm5_audio_v3");
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -221,7 +222,7 @@ public final class MainActivity extends Activity {
 
         TextView title = text("Sony 空间音频助手", 28, INK, true);
         root.addView(title);
-        TextView subtitle = text("WF/WH-1000X 系列 · Android 8+ · 无 Root", 14, MUTED, false);
+        TextView subtitle = text("WF/WH-1000X 系列 · Android 8+ · 可选 Shizuku", 14, MUTED, false);
         subtitle.setPadding(0, dp(6), 0, dp(18));
         root.addView(subtitle);
 
@@ -254,7 +255,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout shellCard = card();
         shellCard.addView(text("02  Shizuku 系统控制", 18, INK, true));
-        shellCard.addView(text("使用 ADB shell 身份，不使用 Root；先检测、再设置、最后回读验证。", 13, MUTED, false),
+        shellCard.addView(text("支持 ADB shell 或 Root 模式；先检测、再设置、最后回读验证。", 13, MUTED, false),
                 margins(-1, -2, 0, 5, 0, 8));
         shizukuStatus = text("正在检查 Shizuku…", 14, TEAL, true);
         shellCard.addView(shizukuStatus, margins(-1, -2, 0, 0, 0, 10));
@@ -298,7 +299,7 @@ public final class MainActivity extends Activity {
 
         TextView limits = text(
                 "边界说明\n"
-                        + "• 本 App 不读取 /dev/hidraw，不申请 Root。\n"
+                        + "• Shizuku 可用 ADB shell 或 Root 模式；本 App 不调用 su，也不读取 /dev/hidraw。\n"
                         + "• 只能开启 ROM 已有能力，不能补装耳机驱动。\n"
                         + "• 本版不处理其他音乐或视频 App 的音频。\n"
                         + "• 它不是 Sony 360 Reality Audio，也不等同于杜比全景声。\n"
@@ -462,11 +463,12 @@ public final class MainActivity extends Activity {
                 showShizukuHelp();
                 return;
             }
-            if (Shizuku.getUid() != 2000) {
+            int shizukuUid = Shizuku.getUid();
+            if (!ShizukuIdentity.isSupported(shizukuUid)) {
                 pendingAction = null;
                 showShellResult("OUTCOME=UNSUPPORTED_IDENTITY\n"
-                        + "Shizuku 当前 UID=" + Shizuku.getUid() + "，不是 ADB shell（UID 2000）。\n"
-                        + "为严格保持无 Root 路线，本 App 拒绝在该身份下运行。");
+                        + "Shizuku 当前身份为 " + ShizukuIdentity.label(shizukuUid) + "。\n"
+                        + "本 App 仅支持 Shizuku 的 ADB shell（UID 2000）或 Root（UID 0）模式。");
                 syncSwitchStates();
                 return;
             }
@@ -491,12 +493,12 @@ public final class MainActivity extends Activity {
             return;
         }
         if (bindRequested) {
-            shizukuStatus.setText("shell 音频服务正在连接，请稍候…");
+            shizukuStatus.setText("Shizuku 音频服务正在连接，请稍候…");
             return;
         }
         setShellBusy(true);
         bindRequested = true;
-        shizukuStatus.setText("Shizuku 已授权，正在启动 shell 音频服务…");
+        shizukuStatus.setText("Shizuku 已授权，正在启动音频服务…");
         try {
             Shizuku.bindUserService(serviceArgs, serviceConnection);
         } catch (Throwable error) {
@@ -524,7 +526,7 @@ public final class MainActivity extends Activity {
         String action;
         if (stage == 1) {
             title = "第 1 步：正前方校准";
-            message = "手机固定在正前方，面部正对手机。需要时先使用上方“重新居中”，然后保持头部不动，测量 3 秒。";
+            message = "手机屏幕朝向你并固定在正前方。开启头部跟踪后先点上方“重新居中”，然后保持头部不动，测量 3 秒。";
             action = "directionBaseline";
         } else if (stage == 2) {
             title = "第 2 步：向左转头";
@@ -734,18 +736,18 @@ public final class MainActivity extends Activity {
             if (destroyed || shizukuStatus == null) return;
             try {
                 if (!Shizuku.pingBinder()) {
-                    shizukuStatus.setText("未连接：请安装并启动 Shizuku（无需 Root）");
+                    shizukuStatus.setText("未连接：请启动 Shizuku（ADB 或 Root 模式均可）");
                     shizukuStatus.setTextColor(MUTED);
-                } else if (Shizuku.getUid() != 2000) {
-                    shizukuStatus.setText("Shizuku 身份不是 ADB shell，已禁用系统操作");
+                } else if (!ShizukuIdentity.isSupported(Shizuku.getUid())) {
+                    shizukuStatus.setText("不支持当前 Shizuku 身份：" + ShizukuIdentity.label(Shizuku.getUid()));
                     shizukuStatus.setTextColor(MUTED);
                 } else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                     shizukuStatus.setText("Shizuku 已运行，等待本 App 授权");
                     shizukuStatus.setTextColor(ACCENT);
                 } else {
                     shizukuStatus.setText(service != null
-                            ? "Shizuku 已授权 · shell 服务已连接"
-                            : "Shizuku 已授权 · 可开始检测");
+                            ? "Shizuku 已授权 · 音频服务已连接（" + ShizukuIdentity.label(Shizuku.getUid()) + "）"
+                            : "Shizuku 已授权 · " + ShizukuIdentity.label(Shizuku.getUid()) + " · 可开始检测");
                     shizukuStatus.setTextColor(TEAL);
                 }
             } catch (Throwable error) {
@@ -759,7 +761,7 @@ public final class MainActivity extends Activity {
                 + "2. 在手机的开发者选项中开启“无线调试”（旧 Android 可用电脑 ADB），按 Shizuku 指引启动。\n\n"
                 + "3. 返回本 App，允许 Shizuku 授权。手机重启后通常需要重新启动 Shizuku。\n\n"
                 + "4. 连接兼容的索尼耳机后先点“仅做 Shizuku 深度检测”，确认系统是否已关联头 tracker，再尝试开启。\n\n"
-                + "Shizuku 使用 ADB shell 身份，不是 Root，也不能读取本方案排除的 hidraw 设备。";
+                + "Shizuku 授权后支持 ADB shell（UID 2000）和 Root（UID 0）两种启动身份。Root 模式下系统操作以 Root 权限执行；本 App 不调用 su，也不读取 hidraw 设备。";
         new AlertDialog.Builder(this)
                 .setTitle("Shizuku 配置")
                 .setMessage(message)
@@ -849,7 +851,7 @@ public final class MainActivity extends Activity {
     private void maybeAutoDiagnose() {
         if (destroyed || shellBusy || pendingAction != null || directionStage != 0) return;
         try {
-            if (Shizuku.pingBinder() && Shizuku.getUid() == 2000
+            if (Shizuku.pingBinder() && ShizukuIdentity.isSupported(Shizuku.getUid())
                     && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                 boolean restore = preferences.getBoolean("auto_restore", false)
                         && (preferences.getBoolean("has_desired_spatial", false)

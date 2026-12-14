@@ -23,13 +23,15 @@ final class ShellAudioController {
     static String diagnose(Context context) {
         Spatializer spatializer = spatializer(context);
         StringBuilder out = new StringBuilder("【Shizuku / Android 音频系统检测】\n");
-        out.append("运行身份 UID: ").append(Process.myUid()).append("（已验证为 ADB shell，非 Root）\n");
+        out.append("运行身份: ").append(ShizukuIdentity.label(Process.myUid())).append('\n');
         out.append("支持等级: ").append(AudioText.immersiveLevel(spatializer.getImmersiveAudioLevel())).append('\n');
         out.append("空间音频开关: ").append(yesNo(spatializer.isEnabled())).append('\n');
         out.append("当前输出可空间化: ").append(yesNo(spatializer.isAvailable())).append('\n');
         out.append("头部跟踪当前可用: ").append(yesNo(spatializer.isHeadTrackerAvailable())).append('\n');
         out.append("当前头部跟踪模式: ").append(safe(() -> AudioText.headTrackingMode(
                 (Integer) invoke(spatializer, "getHeadTrackingMode")))).append('\n');
+        out.append("期望头部跟踪模式: ").append(safe(() -> AudioText.headTrackingMode(
+                (Integer) invoke(spatializer, "getDesiredHeadTrackingMode")))).append('\n');
         out.append("支持的头部跟踪模式: ").append(safe(() -> String.valueOf(
                 invoke(spatializer, "getSupportedHeadTrackingModes")))).append("\n\n");
 
@@ -133,8 +135,8 @@ final class ShellAudioController {
             @SuppressWarnings("unchecked")
             List<Integer> modes = (List<Integer>) invoke(spatializer, "getSupportedHeadTrackingModes");
             if (modes != null) {
-                if (modes.contains(1)) selectedMode = 1; // relative to world
-                else if (modes.contains(2)) selectedMode = 2; // relative to device
+                if (modes.contains(2)) selectedMode = 2; // relative to device/screen
+                else if (modes.contains(1)) selectedMode = 1; // fallback: relative to world
                 else if (modes.contains(0)) selectedMode = 0; // vendor-specific mode
             }
             if (selectedMode != null) {
@@ -172,6 +174,13 @@ final class ShellAudioController {
         out.append("目标设备: ").append(selected.getProductName()).append(" / ")
                 .append(AudioText.deviceType(selected.getType())).append('\n');
         out.append("设备头 tracker 回读: ").append(yesNo(actual)).append('\n');
+        if (enabled) {
+            out.append("请求跟踪模式: ").append(selectedMode == null
+                    ? "保留系统/厂商模式" : AudioText.headTrackingMode(selectedMode)).append('\n');
+            out.append("方向参考: ").append(selectedMode != null && selectedMode == 2
+                    ? "相对设备/手机屏幕，优先让声场对齐手机方向"
+                    : "设备未选择相对设备模式；请结合回读模式与实听结果判断").append('\n');
+        }
         out.append("头部跟踪模式回读: ").append(AudioText.headTrackingMode(actualMode)).append('\n');
         out.append("Spatializer 头部跟踪可用: ").append(yesNo(available)).append('\n');
         if (verified) {

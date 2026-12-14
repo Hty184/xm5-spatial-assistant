@@ -1,6 +1,6 @@
-# Sony 空间音频助手（无 Root 实验版）
+# Sony 空间音频助手（Shizuku 实验版）
 
-当前版本：v0.4.0。项目地址：<https://github.com/Hty184/xm5-spatial-assistant>。
+当前版本：v0.4.2。项目地址：<https://github.com/Hty184/xm5-spatial-assistant>。
 
 面向 Sony WF-1000X/M 与 WH-1000X/M 系列的 Android 能力诊断与系统控制工具。支持不同品牌 ROM；基础界面兼容 Android 8.0+，Spatializer 系统控制要求 Android 13+，实际功能仍取决于手机和耳机能力。
 
@@ -8,9 +8,9 @@
 
 这不是“破解索尼协议”的工具，也不能保证在每一台手机上开启功能。
 
-- **不使用 Root，不调用 `su`，不读取 `/dev/hidraw`。**
+- 本 App 不直接调用 `su`，不读取 `/dev/hidraw`；Shizuku 用户服务支持 ADB shell（UID 2000）与 Root（UID 0）两种启动身份。
 - 普通 App 模式只读取 Android 公开的 Spatializer、音频输出和传感器状态。
-- 可选 Shizuku 模式以 ADB shell（UID 2000）运行一个用户服务，尝试调用 Android 已有的空间音频与头部跟踪系统接口。
+- 可选 Shizuku 模式运行用户服务；Shizuku 授权后可使用 ADB shell 或 Root 身份，调用 Android 已有的空间音频与头部跟踪系统接口。Root 模式下，这些系统操作会以 Root 权限执行。
 - 如果 ROM 没有空间音频引擎、没有为索尼耳机关联头 tracker，App 不能凭空补齐驱动。老款 WF/WH 型号可以安装和检测，但不保证具有空间音频或头部跟踪能力。
 - 当前版本不处理其他播放器的声音，也不是 Sony 360 Reality Audio 或 Dolby Atmos。
 - 只有在普通接口确实公开 `TYPE_HEAD_TRACKER` 时，后续无 Root 独立空间播放器才有实现基础。
@@ -31,8 +31,9 @@
 12. 分别显示蓝牙编码格式和 Spatializer/AudioFlinger 混音格式，核对 `getOutput()`、`mSpatOutput`、`spatial_out` 与 SPATIALIZER 线程。
 13. 分析当前空间输出上的已启用效果器，区分联合处理与可能重复空间化，不把 Music Volume Listener 误判为第二次空间化。
 14. 通过真实 Spatializer 姿态回调测量更新率、平均/最大回调间隔和处理耗时；没有传感器时间戳时明确标记端到端延迟不可直接测量。
-15. 只读诊断通过 UID 2000 服务直接执行 `dumpsys`，不调用 shell、`su` 或 hidraw；报告不包含原始蓝牙 MAC 地址。
+15. 只读诊断通过 Shizuku 用户服务直接执行 `dumpsys`，不启动 shell、不调用 `su` 或 hidraw；报告不包含原始蓝牙 MAC 地址。
 16. v0.3.1 新增三步头部方向诊断：正前方校准、左转、右转；同时分析姿态变化与用户听感，区分姿态不清、方向正常、系统补偿疑似反向及数据不足，不直接交换声道。
+17. v0.4.2 优先使用相对设备/屏幕的头部跟踪模式，使静止手机前方的声场以手机方向为参照；设备不支持时回退到相对环境模式。结果报告会同时显示请求模式与系统回读模式。
 
 ## 安装和测试
 
@@ -40,7 +41,7 @@
 
 1. 在 Android 蓝牙设置中连接兼容的 WF/WH-1000X 系列耳机。调试时优先使用经典蓝牙/A2DP；若 LDAC 下不稳定，可暂时改用 AAC。
 2. 从 Shizuku 官方页面安装 Shizuku 13+：<https://shizuku.rikka.app/download/>。
-3. 在开发者选项中启用无线调试，按 Shizuku 指引配对并启动。无 Root 设备重启后通常需要重新启动 Shizuku。
+3. 在开发者选项中启用无线调试，按 Shizuku 指引配对并启动；有 Root 的设备也可按 Shizuku 指引以 Root 模式启动。设备重启后通常需要重新启动 Shizuku。
 4. 安装本 App 的 debug APK，允许系统“安装未知应用”。Debug 包仅供个人测试。
 
 ### 推荐操作顺序
@@ -50,7 +51,7 @@
 3. 查看每个输出是否有“已关联头 tracker: 是”。
 4. 只有存在候选项时，打开“头部跟踪”开关才有实际意义；“空间音频”开关可独立控制。
 5. 两个开关都可以分别开启和关闭。检查返回的 `OUTCOME` 和回读状态，不要只凭开关位置判断成功。
-6. 面朝正前方，在已验证支持头部跟踪时可点“重新居中”。
+6. 将手机屏幕朝向你并固定在前方；开启头部跟踪后点“重新居中”，再检查声场是否位于手机方向。
 7. 点“复制报告”保留结果，用于进一步适配 HyperOS。
 
 ### 结果解释
@@ -61,8 +62,8 @@
 - `OUTCOME=XM5_NOT_FOUND`：未找到名称明确匹配 WF-1000XM5 的目标，App 不会退而操作 WH 耳机或其他输出。
 - `OUTCOME=INCONCLUSIVE`：部分或全部查询失败，不能把失败误判成“不支持”。
 - `OUTCOME=NOT_APPLIED`：调用后状态未改变，可能是 HyperOS 权限限制、接口变化或设备不兼容。
-- `OUTCOME=UNSUPPORTED_IDENTITY`：Shizuku 不是以 ADB shell（UID 2000）运行，App 已拒绝执行，避免混入 Root 路线。
-- `SecurityException`：shell 身份也被 ROM 拒绝，不能通过重复点击绕过。
+- `OUTCOME=UNSUPPORTED_IDENTITY`：Shizuku UID 不是 ADB shell（2000）或 Root（0），App 已拒绝执行。
+- `SecurityException`：当前 Shizuku 身份也被 ROM 拒绝，不能通过重复点击绕过。
 - 普通接口“头部传感器: 是”：可继续开发只处理本 App 音频的无 Root 独立播放器。
 - Spatializer 支持等级 `NONE`：系统未声明空间音频能力，本 App 无法安装该能力。
 
@@ -72,7 +73,7 @@
 MainActivity
   ├─ PublicDiagnostics（普通 App、公开 SDK）
   └─ Shizuku AIDL
-       └─ Xm5ShizukuService（UID 2000，非 Root）
+       └─ Xm5ShizukuService（UID 2000 ADB shell 或 UID 0 Root）
             └─ ShellAudioController
                  ├─ diagnose / hasHeadTracker
                  ├─ setEnabled + 状态回读
@@ -92,6 +93,8 @@ Shizuku 官方文档说明，用户服务进程不受 non-SDK 接口限制。因
 ## 构建
 
 需要 JDK 17、Android SDK 36、Gradle 8.14。先复制 `local.properties.example` 为 `local.properties`，并改成自己的 SDK 路径。
+
+要覆盖旧版安装，debug APK 必须使用原有签名密钥。把原来的 `debug.keystore` 放入项目根目录 `.android/debug.keystore` 后构建；该目录已加入 Git 忽略规则，密钥不会上传。若本地没有旧密钥，Gradle 会回退到 Android 默认 debug 签名，生成的 APK 不能覆盖旧证书安装的版本。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest

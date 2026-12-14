@@ -10,7 +10,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/** Read-only dumpsys execution inside the UID 2000 Shizuku service. Never invokes a shell or su. */
+/** Read-only dumpsys execution inside the Shizuku user service. Never invokes a shell or su. */
 final class ShellDump {
     private static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final long TIMEOUT_SECONDS = 8;

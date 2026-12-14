@@ -1,5 +1,14 @@
 # 构建与验证记录
 
+## v0.4.2 安装签名与手机方向模式调整
+
+- debug 构建可使用项目本地 `.android/debug.keystore`；该目录保持 Git 忽略，私钥不提交。
+- 原头部跟踪代码在两种标准模式均受支持时优先选 `RELATIVE_WORLD`。现优先选择 `RELATIVE_DEVICE`（Android 将其映射为相对设备/屏幕参考），仅在设备不支持时回退到 `RELATIVE_WORLD`。
+- 控制结果显示请求的跟踪模式与系统回读模式，方向诊断引导用户将手机屏幕朝向自己并重新居中。
+- `:app:assembleDebug` 构建通过。APK：881,943 字节；SHA-256 `9FCF71E9059B93C3B2014E3050D27C58C4F77AFA619C9543E81E75A6B254C3B8`；debug 证书 SHA-256 `547B7B1CF9E843993192EA31F8E3F61B7637251FD95566CCF75F4E5987C304F8`，与 v0.4.0 APK 相同。
+- 本次未运行单元测试或 lint。
+- 真机尚未复测；需确认 HyperOS/耳机组合是否接受屏幕相对模式，以及声场是否回到手机前方。
+
 日期：2026-11-23（Asia/Shanghai）
 
 ## v0.4.0 本地交付物
@@ -44,7 +53,7 @@
 - `:app:lintDebug`：通过，0 error。
 - APK 权限：仅 `BLUETOOTH_CONNECT` 和 Shizuku `API_V23`；无 `INTERNET`。
 - 无 `su`、无 hidraw。只读 dump 有 4 MiB 上限和 8 秒整体超时，错误不携带原始 dump，报告不输出原始 MAC 地址。
-- App 端与服务端均限制 UID 2000；姿态监听注册后清理，音频设备与 Spatializer 观察者在销毁时注销。
+- 当前 App 端与服务端接受 Shizuku UID 2000（ADB shell）和 UID 0（Root）；姿态监听注册后清理，音频设备与 Spatializer 观察者在销毁时注销。
 
 ## 真机与延迟边界
 

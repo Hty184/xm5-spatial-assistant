@@ -6,7 +6,7 @@ import android.os.Build;
 import android.os.Process;
 
 /**
- * Shizuku user service restricted to ADB shell (UID 2000). Root identities are refused.
+ * Shizuku user service running as ADB shell (UID 2000) or root (UID 0).
  * Shizuku user-service processes are not subject to non-SDK API restrictions.
  */
 @SuppressLint("NewApi") // Every privileged operation is guarded by checkPreconditions() at runtime.
@@ -103,10 +103,10 @@ public final class Xm5ShizukuService extends IXm5ShizukuService.Stub {
             return "OUTCOME=UNSUPPORTED_ANDROID_VERSION\n"
                     + "Spatializer 系统控制需要 Android 13 或更高版本；基础检测仍可使用。";
         }
-        if (Process.myUid() != 2000) {
+        if (!ShizukuIdentity.isSupported(Process.myUid())) {
             return "OUTCOME=UNSUPPORTED_IDENTITY\n"
-                    + "服务 UID=" + Process.myUid() + "，本 App 仅允许 ADB shell（UID 2000）。\n"
-                    + "为避免 Root 权限与“无 Root”声明不一致，已拒绝执行。";
+                    + "服务身份为 " + ShizukuIdentity.label(Process.myUid()) + "。\n"
+                    + "本 App 仅支持 Shizuku 的 ADB shell（UID 2000）或 Root（UID 0）模式。";
         }
         if (context == null) {
             return "OUTCOME=ERROR\nShizuku Context 不可用，请使用 Shizuku 13+。";

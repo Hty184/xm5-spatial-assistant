@@ -6,12 +6,26 @@ android {
     namespace 'com.xm5.spatial'
     compileSdk 36
 
+    // Keep update installs signed with the historical debug key when it is stored locally.
+    // The keystore lives in the ignored .android/ directory and must never be committed.
+    signingConfigs {
+        debug {
+            def legacyDebugKeystore = rootProject.file('.android/debug.keystore')
+            if (legacyDebugKeystore.exists()) {
+                storeFile legacyDebugKeystore
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
+
     defaultConfig {
         applicationId 'com.xm5.spatial'
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName '0.4.0'
+        versionCode 7
+        versionName '0.4.2'
     }
 
     buildTypes {
