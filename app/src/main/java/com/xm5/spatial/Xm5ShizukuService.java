@@ -44,22 +44,22 @@ public final class Xm5ShizukuService extends IXm5ShizukuService.Stub {
     }
 
     @Override
-    public String setHeadTrackingEnabled(boolean enabled) {
+    public String setHeadTrackingEnabled(boolean enabled, boolean frontCorrection) {
         String precondition = checkPreconditions();
         if (precondition != null) return precondition;
         try {
-            return ShellAudioController.setHeadTrackingEnabled(context, enabled);
+            return ShellAudioController.setHeadTrackingEnabled(context, enabled, frontCorrection);
         } catch (Throwable error) {
             return "OUTCOME=ERROR\n" + PublicDiagnostics.shortError(error);
         }
     }
 
     @Override
-    public String recenterHeadTracker() {
+    public String recenterHeadTracker(boolean frontCorrection) {
         String precondition = checkPreconditions();
         if (precondition != null) return precondition;
         try {
-            return ShellAudioController.recenterHeadTracker(context);
+            return ShellAudioController.recenterHeadTracker(context, frontCorrection);
         } catch (Throwable error) {
             return "OUTCOME=ERROR\n" + PublicDiagnostics.shortError(error);
         }

@@ -105,13 +105,17 @@ final class ShellAudioController {
         return out.toString();
     }
 
-    static String setHeadTrackingEnabled(Context context, boolean enabled) throws Exception {
+    static String setHeadTrackingEnabled(Context context, boolean enabled,
+            boolean frontCorrection) throws Exception {
         Spatializer spatializer = spatializer(context);
+        String resetTransformResult = enabled
+                ? null : applyScreenToStageTransform(spatializer, false);
         SelectionResult selection = selectSonyHeadTracker(context, spatializer);
         if (selection.ambiguous) {
             return "OUTCOME=AMBIGUOUS_SONY_DEVICES\n"
                     + "检测到多个兼容的索尼头部跟踪设备：" + selection.candidateNames + "\n"
-                    + "为避免误操作其他耳机，本次未修改设置。请只保留一个目标设备后重试。";
+                    + "为避免误操作其他耳机，本次未修改跟踪设置。请只保留一个目标设备后重试。\n"
+                    + (resetTransformResult == null ? "" : "手机前方声场校正: " + resetTransformResult);
         }
         AudioDeviceInfo selected = selection.device;
         if (selected == null) {
@@ -123,7 +127,8 @@ final class ShellAudioController {
                             : selection.failedQueries > 0
                             ? "存在查询失败，因此无法断定系统不支持；请先查看深度检测报告。\n"
                             : "所有输出均查询成功，但未找到名称匹配且已关联头 tracker 的索尼目标。\n")
-                    + "未选择其他品牌或型号的耳机，未修改头部跟踪设置。";
+                    + "未选择其他品牌或型号的耳机，未修改头部跟踪设置。\n"
+                    + (resetTransformResult == null ? "" : "手机前方声场校正: " + resetTransformResult);
         }
 
         Object attributes = attributesFor(selected);
@@ -147,6 +152,12 @@ final class ShellAudioController {
         } else {
             invoke(spatializer, "setDesiredHeadTrackingMode", new Class<?>[]{int.class}, -1);
         }
+
+        boolean applyFrontCorrection = enabled && frontCorrection
+                && selectedMode != null && (selectedMode == 1 || selectedMode == 2);
+        String transformResult = enabled
+                ? applyScreenToStageTransform(spatializer, applyFrontCorrection)
+                : resetTransformResult;
 
         boolean actual = false;
         int actualMode = -2;
@@ -177,12 +188,16 @@ final class ShellAudioController {
         if (enabled) {
             out.append("请求跟踪模式: ").append(selectedMode == null
                     ? "保留系统/厂商模式" : AudioText.headTrackingMode(selectedMode)).append('\n');
-            out.append("方向参考: ").append(selectedMode != null && selectedMode == 2
-                    ? "相对设备/手机屏幕，优先让声场对齐手机方向"
-                    : "设备未选择相对设备模式；请结合回读模式与实听结果判断").append('\n');
+            String reference = selectedMode != null && selectedMode == 2
+                    ? "相对设备/手机屏幕"
+                    : selectedMode != null && selectedMode == 1
+                            ? "相对环境/世界；重新居中后由 180°校正调整声场朝向"
+                            : "厂商自定义或未知参考系";
+            out.append("方向参考: ").append(reference).append('\n');
         }
         out.append("头部跟踪模式回读: ").append(AudioText.headTrackingMode(actualMode)).append('\n');
         out.append("Spatializer 头部跟踪可用: ").append(yesNo(available)).append('\n');
+        out.append("手机前方声场校正: ").append(transformResult).append('\n');
         if (verified) {
             out.append("ROUTE_VERIFICATION=LIMITED\n");
             out.append("已验证所选索尼设备的设置，但模式/可用性是系统当前全局状态；");
@@ -193,7 +208,7 @@ final class ShellAudioController {
         return out.toString();
     }
 
-    static String recenterHeadTracker(Context context) throws Exception {
+    static String recenterHeadTracker(Context context, boolean frontCorrection) throws Exception {
         Spatializer spatializer = spatializer(context);
         int mode = (Integer) invoke(spatializer, "getHeadTrackingMode");
         boolean available = spatializer.isHeadTrackerAvailable();
@@ -203,8 +218,29 @@ final class ShellAudioController {
                     + "Spatializer 头部跟踪可用: " + yesNo(available);
         }
         invoke(spatializer, "recenterHeadTracker");
+        boolean applyFrontCorrection = (mode == 1 || mode == 2) && frontCorrection;
+        String transformResult = applyScreenToStageTransform(spatializer, applyFrontCorrection);
         return "OUTCOME=COMMAND_SENT\n已向 Android 音频系统发送重新居中请求。\n"
-                + "该接口没有结果回读；请在支持头部跟踪的内容中验证声场。";
+                + "手机前方声场校正: " + transformResult + "\n"
+                + "该接口没有姿态回读；请在同一段音频中验证声源前后位置。";
+    }
+
+    /**
+     * Sets the system-wide soundstage pose. Android's head-tracking frame uses +Y as forward and
+     * +Z as up. A half-turn around Z reverses the stage's front/back orientation in either
+     * standard relative mode. The caller only enables this for RELATIVE_WORLD or RELATIVE_DEVICE.
+     */
+    private static String applyScreenToStageTransform(Spatializer spatializer, boolean front) {
+        float yaw = front ? (float) Math.PI : 0f;
+        float[] transform = {0f, 0f, 0f, 0f, 0f, yaw};
+        try {
+            invoke(spatializer, "setGlobalTransform", new Class<?>[]{float[].class}, transform);
+            return front
+                    ? "已请求 180°绕 Z 轴旋转（RELATIVE_WORLD/RELATIVE_DEVICE；系统接口不提供变换回读）"
+                    : "已请求恢复零变换（系统接口不提供变换回读）";
+        } catch (Throwable error) {
+            return "设置失败 / " + PublicDiagnostics.shortError(error);
+        }
     }
 
     @SuppressLint("MissingPermission")

@@ -1,5 +1,26 @@
 # 构建与验证记录
 
+## v0.4.4 世界相对模式声场校正修复（2026-12-14）
+
+- 真机报告显示支持模式为 `[1]`，请求/回读均为 `RELATIVE_WORLD`，但声场校正结果是“恢复零变换”。根因是 v0.4.3 只在模式 2（`RELATIVE_DEVICE`）应用 180°变换。
+- 现模式 1 和模式 2 均会按校正开关请求 `[0, 0, 0, 0, 0, π]`；关闭校正或跟踪时请求零变换，重新居中后重新提交当前变换。
+- Android `Spatializer.setGlobalTransform()` 接受相对设备或世界的声场姿态，最后三个浮点数是旋转向量；AOSP 头部跟踪坐标的 Z 轴竖直，绕 Z 轴旋转即 yaw。该接口没有变换回读，系统收到调用仍不能证明声场方向已经正确。[AOSP Spatializer.java](https://android.googlesource.com/platform/frameworks/base/%2B/6ce44c47fe81/media/java/android/media/Spatializer.java)；[AOSP QuaternionUtil.h](https://android.googlesource.com/platform/frameworks/av/%2B/d9a58d33c3/media/libheadtracking/include/media/QuaternionUtil.h)
+- Shizuku 用户服务版本更新到 9、tag 更新到 `xm5_audio_v5`，便于装载新服务实现。
+- `:app:assembleDebug` 构建通过。APK：883,035 字节；SHA-256 `DAD6F858A4637E0EF1DBEF4A2952DE8E2697F59E615E83220FBF389306E9637A`；包名 `com.xm5.spatial`，versionCode 9，versionName 0.4.4。
+- `apksigner verify --print-certs` 通过；证书 SHA-256 `547B7B1CF9E843993192EA31F8E3F61B7637251FD95566CCF75F4E5987C304F8`，与 v0.4.0/v0.4.2 相同；从签名机制上可以覆盖这些版本，但本次发布要求先卸载旧版后全新安装。
+- 已生成完整源码包；未包含签名 keystore 或本机 `local.properties`。
+- 用户已在目标设备上安装 v0.4.4 并实听确认声源方向问题已解决。该结果验证了此设备的 `RELATIVE_WORLD` + WF-1000XM5 组合；本次不运行单元测试或 lint。
+- 发布安装要求：安装 v0.4.4 前必须先卸载手机上已安装的旧版 App，再安装本版 APK；旧版的本地偏好设置会被清除。该要求已写入 README、CHANGELOG 和 GitHub Release 说明。
+
+## v0.4.3 手机前方声场校正
+
+- 开启头部跟踪时，如请求并选择 `RELATIVE_DEVICE` 且校正开关开启，调用 `Spatializer.setGlobalTransform()` 请求 `[0, 0, 0, 0, 0, π]` screen-to-stage 变换；不开启或模式不是相对设备时请求零变换。
+- 关闭头部跟踪时请求零变换；重新居中后重新应用当前校正选择。
+- 此变换是系统全局 Spatializer 状态，可能影响其他正在空间化的音频；关闭头部跟踪会尝试恢复零变换。
+- AOSP 文档说明全局变换由平移向量和旋转向量组成，头部追踪坐标中 Z 为竖直轴、yaw 绕 Z 旋转。系统 API 没有变换回读。
+- `:app:assembleDebug` 构建通过。APK：933,992 字节；SHA-256 `ACC53C26CB8A54D2D49B782EC390997BF2FF695E0B7C67196E8B33F7C95D1F86`；debug 证书 SHA-256 `547B7B1CF9E843993192EA31F8E3F61B7637251FD95566CCF75F4E5987C304F8`，与 v0.4.0 APK 相同。
+- 本次未运行单元测试或 lint。用户在 v0.4.2 真机测试反馈声源仍在头后；v0.4.3 的旋转校正需同一手机、耳机和音源复测确认。
+
 ## v0.4.2 安装签名与手机方向模式调整
 
 - debug 构建可使用项目本地 `.android/debug.keystore`；该目录保持 Git 忽略，私钥不提交。
@@ -60,6 +81,6 @@
 
 早期版本已在小米 15 / HyperOS 4 / Android 17 与 WF-1000XM5 固件 6.1.0 上验证空间音频和 RELATIVE_WORLD；v0.2.0 的独立开关由用户确认有效。
 
-v0.3.x 未安装到手机。v0.4.0 已安装到手机；通用匹配、状态刷新、自动恢复和方向诊断仍建议按具体耳机与 ROM 做进一步真机验证。
+v0.3.x 未安装到手机。v0.4.0 已安装到手机；通用匹配、状态刷新、自动恢复和方向诊断仍建议按具体耳机与 ROM 做进一步真机验证。v0.4.4 已由用户安装并实听确认声源方向修复。
 
 延迟指标严格区分姿态回调间隔、处理耗时、AudioPolicy 缓冲、AudioFlinger 写延迟及无法直接测量的端到端跟踪延迟。

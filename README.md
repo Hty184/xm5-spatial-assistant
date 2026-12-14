@@ -1,14 +1,15 @@
 # Sony 空间音频助手（Shizuku 实验版）
 
-当前版本：v0.4.2（2026-12-14，versionCode 7）。项目地址：<https://github.com/Hty184/xm5-spatial-assistant>。
+最新版本：v0.4.4（versionCode 9，修复“声源定位在头后”问题，已由用户真机实听确认）。项目地址：<https://github.com/Hty184/xm5-spatial-assistant>。
 
-- APK 下载：[GitHub Release v0.4.2](https://github.com/Hty184/xm5-spatial-assistant/releases/tag/v0.4.2) 中的 `XM5-Spatial-Assistant-v0.4.2-debug.apk`
-- 源码下载：同一 Release 中的 `xm5-spatial-assistant-v0.4.2-source.zip`，或直接查看 [main 分支](https://github.com/Hty184/xm5-spatial-assistant)
-- APK SHA-256：`9FCF71E9059B93C3B2014E3050D27C58C4F77AFA619C9543E81E75A6B254C3B8`
-- 包名：`com.xm5.spatial`；APK 大小：881,943 字节；使用 Android Debug 证书签名，仅供个人测试。
+- APK 下载：[GitHub Release v0.4.4](https://github.com/Hty184/xm5-spatial-assistant/releases/tag/v0.4.4) 中的 `XM5-Spatial-Assistant-v0.4.4-debug.apk`
+- 源码下载：同一 Release 中的 `xm5-spatial-assistant-v0.4.4-source.zip`，或直接查看 [main 分支](https://github.com/Hty184/xm5-spatial-assistant)
+- APK SHA-256：`DAD6F858A4637E0EF1DBEF4A2952DE8E2697F59E615E83220FBF389306E9637A`
+- 包名：`com.xm5.spatial`；APK 大小：883,035 字节；使用 Android Debug 证书签名，仅供个人测试。
 
 > [!IMPORTANT]
-> **安装新版前必须先卸载手机上的旧版 App（任何旧版本）。** 卸载完成后再安装 v0.4.2 APK；直接覆盖安装可能因签名不一致或其他残留问题而失败。卸载旧版会清除本地偏好设置（如“自动恢复”选项），如有需要请先复制保存诊断报告。详见下文“下载与安装”。
+> **安装前请先卸载旧版：** 安装 v0.4.4 前，请先卸载手机上已安装的旧版 App，再安装新版 APK。卸载会清除本地偏好设置，建议先在旧版中“复制报告”保存诊断结果。
+> v0.4.4 与 v0.4.0/v0.4.2/v0.4.3 使用同一 debug 证书，v0.4.1 使用不同证书；虽然部分旧版本从签名机制上可以覆盖安装，本版发布仍要求先卸载旧版后全新安装。Android 若提示签名不一致，说明已安装版本使用了不同证书。
 
 面向 Sony WF-1000X/M 与 WH-1000X/M 系列的 Android 能力诊断与系统控制工具。支持不同品牌 ROM；基础界面兼容 Android 8.0+，Spatializer 系统控制要求 Android 13+，实际功能仍取决于手机和耳机能力。
 
@@ -43,27 +44,30 @@
 16. v0.3.1 新增三步头部方向诊断：正前方校准、左转、右转；同时分析姿态变化与用户听感，区分姿态不清、方向正常、系统补偿疑似反向及数据不足，不直接交换声道。
 17. v0.4.1 支持 Shizuku 以 ADB shell（UID 2000）或 Root（UID 0）身份运行用户服务；其他 UID 会被拒绝执行。
 18. v0.4.2 优先使用相对设备/屏幕的头部跟踪模式，使静止手机前方的声场以手机方向为参照；设备不支持时回退到相对环境模式。结果报告会同时显示请求模式与系统回读模式。
+19. v0.4.3 工作树增加可开关的手机前方声场校正（180° Z 轴旋转）。
+20. v0.4.4 修正校正条件：`RELATIVE_WORLD`（模式 1）和 `RELATIVE_DEVICE`（模式 2）都会应用校正；若手机仅支持 `[1]`，原 v0.4.3 会退回零变换。用户已在真机上安装本版并实听确认“声源定位在头后”问题已解决。
 
 ## 下载与安装
 
 ### 获取文件
 
-- APK：在 [v0.4.2 Release](https://github.com/Hty184/xm5-spatial-assistant/releases/tag/v0.4.2) 下载 `XM5-Spatial-Assistant-v0.4.2-debug.apk`。
-- 源码：下载同一 Release 中的 `xm5-spatial-assistant-v0.4.2-source.zip`，或执行 `git clone https://github.com/Hty184/xm5-spatial-assistant.git`（main 分支）。
+- APK：在 [v0.4.4 Release](https://github.com/Hty184/xm5-spatial-assistant/releases/tag/v0.4.4) 下载 `XM5-Spatial-Assistant-v0.4.4-debug.apk`。
+- 源码：下载同一 Release 中的 `xm5-spatial-assistant-v0.4.4-source.zip`，或执行 `git clone https://github.com/Hty184/xm5-spatial-assistant.git`（main 分支）。
 - 校验（可选）：
 
   ```powershell
-  Get-FileHash .\XM5-Spatial-Assistant-v0.4.2-debug.apk -Algorithm SHA256
+  Get-FileHash .\XM5-Spatial-Assistant-v0.4.4-debug.apk -Algorithm SHA256
   ```
 
-  结果应为 `9FCF71E9059B93C3B2014E3050D27C58C4F77AFA619C9543E81E75A6B254C3B8`。
+  结果应为 `DAD6F858A4637E0EF1DBEF4A2952DE8E2697F59E615E83220FBF389306E9637A`。
 
-### 安装步骤（务必先卸载旧版）
+### 安装步骤
 
-1. **先卸载手机上已安装的旧版 App**（v0.1.0、v0.2.0、v0.4.0、v0.4.1 或任何更早版本）。卸载旧版会清除本机保存的偏好设置（如“自动恢复”），需要保留诊断结果时请先在旧版中点击“复制报告”。
-2. 将 `XM5-Spatial-Assistant-v0.4.2-debug.apk` 传到手机，允许系统“安装未知应用”后安装。**必须完成第 1 步卸载后，才能安装本版；不要直接覆盖安装。**
-3. 安装完成后，按提示重新授予“附近设备”权限和 Shizuku 授权。
-4. 如使用 Shizuku，请确认 Shizuku 仍在运行；手机重启后通常需要按 Shizuku 指引重新启动。
+1. **先在手机上卸载任何已安装的旧版 Sony 空间音频助手**，再继续下一步。不要直接覆盖安装。
+2. 卸载会清除本机偏好设置；如需保留诊断结果，请先在旧版 App 中点击“复制报告”保存。卸载后重新安装，并重新授予“附近设备”权限和 Shizuku 授权。
+3. 将 `XM5-Spatial-Assistant-v0.4.4-debug.apk` 传到手机，允许系统“安装未知应用”后安装。
+4. 安装完成后，按提示授予“附近设备”权限；如需系统控制功能，再按提示授予 Shizuku 权限。
+5. 如使用 Shizuku，请确认 Shizuku 仍在运行；手机重启后通常需要按 Shizuku 指引重新启动。
 
 ### 准备 Shizuku（可选，用于系统控制）
 
@@ -79,7 +83,7 @@
 3. 查看每个输出是否有“已关联头 tracker: 是”。
 4. 只有存在候选项时，打开“头部跟踪”开关才有实际意义；“空间音频”开关可独立控制。
 5. 两个开关都可以分别开启和关闭。检查返回的 `OUTCOME` 和回读状态，不要只凭开关位置判断成功。
-6. 将手机屏幕朝向你并固定在前方；开启头部跟踪后点“重新居中”，再检查声场是否位于手机方向。
+6. 将手机屏幕朝向你并固定在前方；开启头部跟踪后，在 `RELATIVE_WORLD` 或 `RELATIVE_DEVICE` 下默认会请求“手机前方声场校正（180°）”。点“重新居中”后再检查声场。如果原来方向正确，可关闭校正开关做对照。报告应显示“已请求 180°绕 Z 轴旋转”；接口不提供变换回读，最终仍以实听为准。
 7. 点“复制报告”保留结果，用于进一步适配 HyperOS。
 
 ### 结果解释
@@ -100,13 +104,13 @@
 - 变更历史：[CHANGELOG.md](CHANGELOG.md)
 - 构建、签名与测试记录：[VERIFICATION.md](VERIFICATION.md)
 
-v0.4.2 主要变化：
+v0.4.4 主要变化：
 
-- 头部跟踪优先选择相对设备/屏幕模式（`RELATIVE_DEVICE`，数值 2），设备不支持时回退到相对环境模式（`RELATIVE_WORLD`，数值 1）。
-- 报告同时显示“期望/请求的跟踪模式”和“系统回读模式”，便于确认 ROM 是否真正接受请求。
-- 三步方向诊断改为引导用户将手机屏幕朝向自己并重新居中，符合屏幕相对模式的参考方向。
-- 支持 Shizuku 的 ADB shell（UID 2000）与 Root（UID 0）身份；本版仍不调用 `su`、不读取 hidraw、不申请网络权限。
-- 发布包：`XM5-Spatial-Assistant-v0.4.2-debug.apk`（881,943 字节）与 `xm5-spatial-assistant-v0.4.2-source.zip`。
+- 修复“声源定位在头后”：`RELATIVE_WORLD`（模式 1）和 `RELATIVE_DEVICE`（模式 2）现在都会按校正开关请求 180° Z 轴旋转；关闭头部跟踪或关闭校正时恢复零变换。
+- 重新居中后会重新应用当前校正选择；默认开启“手机前方声场校正（180°）”，可手动关闭进行对比。
+- 报告明确显示请求的跟踪模式、系统回读模式和校正请求结果；`setGlobalTransform()` 没有回读接口，本次结果已由用户在同一手机、耳机和音源上实听确认。
+- Shizuku 用户服务版本更新到 9、系统服务 tag 更新到 `xm5_audio_v5`；仍支持 ADB shell（UID 2000）与 Root（UID 0）身份。
+- 发布包：`XM5-Spatial-Assistant-v0.4.4-debug.apk`（883,035 字节，SHA-256 `DAD6F858A4637E0EF1DBEF4A2952DE8E2697F59E615E83220FBF389306E9637A`）与 `xm5-spatial-assistant-v0.4.4-source.zip`。
 
 ## 技术结构
 
@@ -137,7 +141,7 @@ Shizuku 官方文档说明，用户服务进程不受 non-SDK 接口限制。因
 
 构建脚本会在存在 `.android/debug.keystore` 时复用它进行 debug 签名；该项目录已加入 Git 忽略规则，私钥不会上传。若本地没有该密钥，Gradle 会回退到 Android 默认 debug 签名。发布 APK 使用历史 debug 证书签名（证书 SHA-256：`547B7B1CF9E843993192EA31F8E3F61B7637251FD95566CCF75F4E5987C304F8`，与 v0.4.0 相同）。
 
-> **安装要求：** 安装 v0.4.2 前必须先卸载手机上已安装的旧版 App，再安装新版 APK；详见上文“下载与安装”。不要依赖覆盖安装升级。
+> **安装要求：** 安装 v0.4.4 前必须先卸载手机上已安装的旧版 App，再安装新版 APK；详见上文“下载与安装”。不要依赖覆盖安装升级。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
@@ -145,7 +149,7 @@ Shizuku 官方文档说明，用户服务进程不受 non-SDK 接口限制。因
 
 APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。
 
-v0.1.0 已在小米 15 / HyperOS 4 / Android 17 与 WF-1000XM5 固件 6.1.0 上确认：Spatializer 为 MULTICHANNEL、A2DP 已关联头 tracker、跟踪模式可进入 RELATIVE_WORLD。v0.2.0 已安装到同一设备，用户已手动确认两个独立开关按钮有效。v0.4.2 真机尚未复测。
+v0.1.0 已在小米 15 / HyperOS 4 / Android 17 与 WF-1000XM5 固件 6.1.0 上确认：Spatializer 为 MULTICHANNEL、A2DP 已关联头 tracker、跟踪模式可进入 RELATIVE_WORLD。v0.2.0 已安装到同一设备，用户已手动确认两个独立开关按钮有效。v0.4.4 已由用户安装到目标设备并实听确认声源方向问题已解决。
 
 ## 许可证
 

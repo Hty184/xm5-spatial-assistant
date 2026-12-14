@@ -45,7 +45,7 @@ import rikka.shizuku.Shizuku;
 public final class MainActivity extends Activity {
     private static final int REQUEST_BLUETOOTH = 4104;
     private static final int REQUEST_SHIZUKU = 4105;
-    private static final int SHIZUKU_SERVICE_VERSION = 7;
+    private static final int SHIZUKU_SERVICE_VERSION = 9;
     private static final int INK = Color.rgb(23, 32, 51);
     private static final int MUTED = Color.rgb(102, 112, 133);
     private static final int ACCENT = Color.rgb(70, 87, 217);
@@ -58,6 +58,7 @@ public final class MainActivity extends Activity {
     private TextView shizukuReport;
     private Switch spatialSwitch;
     private Switch headTrackingSwitch;
+    private Switch frontCorrectionSwitch;
     private Switch autoRestoreSwitch;
     private SharedPreferences preferences;
     private AudioManager audioManager;
@@ -115,7 +116,7 @@ public final class MainActivity extends Activity {
             .processNameSuffix("xm5_audio")
             .debuggable(BuildConfig.DEBUG)
             .version(SHIZUKU_SERVICE_VERSION)
-            .tag("xm5_audio_v3");
+            .tag("xm5_audio_v5");
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -350,6 +351,21 @@ public final class MainActivity extends Activity {
         parent.addView(headTrackingSwitch, margins(-1, -2, 0, 0, 0, 4));
         parent.addView(text("独立控制兼容索尼头 tracker 与跟踪模式；实际听感需要空间音频输出。", 12, MUTED, false),
                 margins(-1, -2, 4, 0, 4, 8));
+
+        frontCorrectionSwitch = new Switch(this);
+        frontCorrectionSwitch.setText("手机前方声场校正（180°）");
+        frontCorrectionSwitch.setTextSize(15);
+        frontCorrectionSwitch.setTextColor(INK);
+        frontCorrectionSwitch.setPadding(dp(14), dp(4), dp(14), dp(4));
+        frontCorrectionSwitch.setChecked(preferences.getBoolean("front_direction_correction", true));
+        frontCorrectionSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (suppressSwitchChanges) return;
+            preferences.edit().putBoolean("front_direction_correction", isChecked).apply();
+            if (headTrackingSwitch.isChecked()) ensureShizukuThen("applyFrontCorrection");
+        });
+        parent.addView(frontCorrectionSwitch, margins(-1, -2, 0, 0, 0, 2));
+        parent.addView(text("在 RELATIVE_WORLD / RELATIVE_DEVICE 模式开启跟踪时应用；关闭跟踪时会尝试恢复零变换。",
+                12, MUTED, false), margins(-1, -2, 4, 0, 4, 8));
 
         autoRestoreSwitch = new Switch(this);
         autoRestoreSwitch.setText("自动恢复（可选）");
@@ -631,7 +647,8 @@ public final class MainActivity extends Activity {
                             result = "—— 开启空间音频 ——\n"
                                     + target.setSpatializerEnabled(true)
                                     + "\n—— 开启头部跟踪 ——\n"
-                                    + target.setHeadTrackingEnabled(true);
+                                    + target.setHeadTrackingEnabled(true,
+                                            preferences.getBoolean("front_direction_correction", true));
                             break;
                         case "spatialOn":
                             result = target.setSpatializerEnabled(true);
@@ -640,12 +657,18 @@ public final class MainActivity extends Activity {
                             result = target.setSpatializerEnabled(false);
                             break;
                         case "headOn":
-                            result = target.setHeadTrackingEnabled(true)
+                            result = target.setHeadTrackingEnabled(true,
+                                            preferences.getBoolean("front_direction_correction", true))
                                     + "\n\n—— 操作后深度检测 ——\n" + target.diagnose();
                             break;
                         case "headOff":
-                            result = target.setHeadTrackingEnabled(false)
+                            result = target.setHeadTrackingEnabled(false, false)
                                     + "\n\n—— 操作后深度检测 ——\n" + target.diagnose();
+                            break;
+                        case "applyFrontCorrection":
+                            result = target.setHeadTrackingEnabled(true,
+                                            preferences.getBoolean("front_direction_correction", true))
+                                    + "\n\n—— 校正后深度检测 ——\n" + target.diagnose();
                             break;
                         case "audioDiagnostics":
                             result = target.runAudioDiagnostics();
@@ -664,7 +687,8 @@ public final class MainActivity extends Activity {
                             if (preferences.getBoolean("has_desired_head", false)) {
                                 restore.append("—— 头部跟踪偏好 ——\n")
                                         .append(target.setHeadTrackingEnabled(
-                                                preferences.getBoolean("desired_head", true)))
+                                                preferences.getBoolean("desired_head", true),
+                                                preferences.getBoolean("front_direction_correction", true)))
                                         .append('\n');
                             }
                             restore.append("—— 恢复后深度检测 ——\n").append(target.diagnose());
@@ -679,7 +703,8 @@ public final class MainActivity extends Activity {
                             result = target.diagnose();
                             break;
                         case "recenter":
-                            result = target.recenterHeadTracker();
+                            result = target.recenterHeadTracker(
+                                    preferences.getBoolean("front_direction_correction", true));
                             break;
                         default:
                             result = "未知操作: " + action;
@@ -721,6 +746,7 @@ public final class MainActivity extends Activity {
         shellBusy = busy;
         spatialSwitch.setEnabled(!busy);
         headTrackingSwitch.setEnabled(!busy);
+        frontCorrectionSwitch.setEnabled(!busy);
         autoRestoreSwitch.setEnabled(!busy);
         shellDiagnoseButton.setEnabled(!busy);
         recenterButton.setEnabled(!busy);
