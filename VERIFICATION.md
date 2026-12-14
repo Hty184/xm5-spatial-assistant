@@ -8,8 +8,9 @@
 - `:app:assembleDebug` 构建通过。APK：881,943 字节；SHA-256 `9FCF71E9059B93C3B2014E3050D27C58C4F77AFA619C9543E81E75A6B254C3B8`；debug 证书 SHA-256 `547B7B1CF9E843993192EA31F8E3F61B7637251FD95566CCF75F4E5987C304F8`，与 v0.4.0 APK 相同。
 - 本次未运行单元测试或 lint。
 - 真机尚未复测；需确认 HyperOS/耳机组合是否接受屏幕相对模式，以及声场是否回到手机前方。
+- 发布安装要求：安装 v0.4.2 前必须先卸载手机上已安装的旧版 App，再安装本版 APK；旧版的本地偏好设置会被清除。该要求已写入 README、CHANGELOG 和 GitHub Release 说明。
 
-日期：2026-11-23（Asia/Shanghai）
+日期：2026-12-14（Asia/Shanghai）
 
 ## v0.4.0 本地交付物
 

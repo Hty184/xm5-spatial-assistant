@@ -1,6 +1,14 @@
 # Sony 空间音频助手（Shizuku 实验版）
 
-当前版本：v0.4.2。项目地址：<https://github.com/Hty184/xm5-spatial-assistant>。
+当前版本：v0.4.2（2026-12-14，versionCode 7）。项目地址：<https://github.com/Hty184/xm5-spatial-assistant>。
+
+- APK 下载：[GitHub Release v0.4.2](https://github.com/Hty184/xm5-spatial-assistant/releases/tag/v0.4.2) 中的 `XM5-Spatial-Assistant-v0.4.2-debug.apk`
+- 源码下载：同一 Release 中的 `xm5-spatial-assistant-v0.4.2-source.zip`，或直接查看 [main 分支](https://github.com/Hty184/xm5-spatial-assistant)
+- APK SHA-256：`9FCF71E9059B93C3B2014E3050D27C58C4F77AFA619C9543E81E75A6B254C3B8`
+- 包名：`com.xm5.spatial`；APK 大小：881,943 字节；使用 Android Debug 证书签名，仅供个人测试。
+
+> [!IMPORTANT]
+> **安装新版前必须先卸载手机上的旧版 App（任何旧版本）。** 卸载完成后再安装 v0.4.2 APK；直接覆盖安装可能因签名不一致或其他残留问题而失败。卸载旧版会清除本地偏好设置（如“自动恢复”选项），如有需要请先复制保存诊断报告。详见下文“下载与安装”。
 
 面向 Sony WF-1000X/M 与 WH-1000X/M 系列的 Android 能力诊断与系统控制工具。支持不同品牌 ROM；基础界面兼容 Android 8.0+，Spatializer 系统控制要求 Android 13+，实际功能仍取决于手机和耳机能力。
 
@@ -33,16 +41,36 @@
 14. 通过真实 Spatializer 姿态回调测量更新率、平均/最大回调间隔和处理耗时；没有传感器时间戳时明确标记端到端延迟不可直接测量。
 15. 只读诊断通过 Shizuku 用户服务直接执行 `dumpsys`，不启动 shell、不调用 `su` 或 hidraw；报告不包含原始蓝牙 MAC 地址。
 16. v0.3.1 新增三步头部方向诊断：正前方校准、左转、右转；同时分析姿态变化与用户听感，区分姿态不清、方向正常、系统补偿疑似反向及数据不足，不直接交换声道。
-17. v0.4.2 优先使用相对设备/屏幕的头部跟踪模式，使静止手机前方的声场以手机方向为参照；设备不支持时回退到相对环境模式。结果报告会同时显示请求模式与系统回读模式。
+17. v0.4.1 支持 Shizuku 以 ADB shell（UID 2000）或 Root（UID 0）身份运行用户服务；其他 UID 会被拒绝执行。
+18. v0.4.2 优先使用相对设备/屏幕的头部跟踪模式，使静止手机前方的声场以手机方向为参照；设备不支持时回退到相对环境模式。结果报告会同时显示请求模式与系统回读模式。
 
-## 安装和测试
+## 下载与安装
 
-### 准备
+### 获取文件
+
+- APK：在 [v0.4.2 Release](https://github.com/Hty184/xm5-spatial-assistant/releases/tag/v0.4.2) 下载 `XM5-Spatial-Assistant-v0.4.2-debug.apk`。
+- 源码：下载同一 Release 中的 `xm5-spatial-assistant-v0.4.2-source.zip`，或执行 `git clone https://github.com/Hty184/xm5-spatial-assistant.git`（main 分支）。
+- 校验（可选）：
+
+  ```powershell
+  Get-FileHash .\XM5-Spatial-Assistant-v0.4.2-debug.apk -Algorithm SHA256
+  ```
+
+  结果应为 `9FCF71E9059B93C3B2014E3050D27C58C4F77AFA619C9543E81E75A6B254C3B8`。
+
+### 安装步骤（务必先卸载旧版）
+
+1. **先卸载手机上已安装的旧版 App**（v0.1.0、v0.2.0、v0.4.0、v0.4.1 或任何更早版本）。卸载旧版会清除本机保存的偏好设置（如“自动恢复”），需要保留诊断结果时请先在旧版中点击“复制报告”。
+2. 将 `XM5-Spatial-Assistant-v0.4.2-debug.apk` 传到手机，允许系统“安装未知应用”后安装。**必须完成第 1 步卸载后，才能安装本版；不要直接覆盖安装。**
+3. 安装完成后，按提示重新授予“附近设备”权限和 Shizuku 授权。
+4. 如使用 Shizuku，请确认 Shizuku 仍在运行；手机重启后通常需要按 Shizuku 指引重新启动。
+
+### 准备 Shizuku（可选，用于系统控制）
 
 1. 在 Android 蓝牙设置中连接兼容的 WF/WH-1000X 系列耳机。调试时优先使用经典蓝牙/A2DP；若 LDAC 下不稳定，可暂时改用 AAC。
 2. 从 Shizuku 官方页面安装 Shizuku 13+：<https://shizuku.rikka.app/download/>。
 3. 在开发者选项中启用无线调试，按 Shizuku 指引配对并启动；有 Root 的设备也可按 Shizuku 指引以 Root 模式启动。设备重启后通常需要重新启动 Shizuku。
-4. 安装本 App 的 debug APK，允许系统“安装未知应用”。Debug 包仅供个人测试。
+4. 基础界面兼容 Android 8.0+；Spatializer 系统控制需要 Android 13+；Shizuku 用户服务仅接受 ADB shell（UID 2000）或 Root（UID 0）身份。
 
 ### 推荐操作顺序
 
@@ -66,6 +94,19 @@
 - `SecurityException`：当前 Shizuku 身份也被 ROM 拒绝，不能通过重复点击绕过。
 - 普通接口“头部传感器: 是”：可继续开发只处理本 App 音频的无 Root 独立播放器。
 - Spatializer 支持等级 `NONE`：系统未声明空间音频能力，本 App 无法安装该能力。
+
+## 版本更新与验证
+
+- 变更历史：[CHANGELOG.md](CHANGELOG.md)
+- 构建、签名与测试记录：[VERIFICATION.md](VERIFICATION.md)
+
+v0.4.2 主要变化：
+
+- 头部跟踪优先选择相对设备/屏幕模式（`RELATIVE_DEVICE`，数值 2），设备不支持时回退到相对环境模式（`RELATIVE_WORLD`，数值 1）。
+- 报告同时显示“期望/请求的跟踪模式”和“系统回读模式”，便于确认 ROM 是否真正接受请求。
+- 三步方向诊断改为引导用户将手机屏幕朝向自己并重新居中，符合屏幕相对模式的参考方向。
+- 支持 Shizuku 的 ADB shell（UID 2000）与 Root（UID 0）身份；本版仍不调用 `su`、不读取 hidraw、不申请网络权限。
+- 发布包：`XM5-Spatial-Assistant-v0.4.2-debug.apk`（881,943 字节）与 `xm5-spatial-assistant-v0.4.2-source.zip`。
 
 ## 技术结构
 
@@ -94,7 +135,9 @@ Shizuku 官方文档说明，用户服务进程不受 non-SDK 接口限制。因
 
 需要 JDK 17、Android SDK 36、Gradle 8.14。先复制 `local.properties.example` 为 `local.properties`，并改成自己的 SDK 路径。
 
-要覆盖旧版安装，debug APK 必须使用原有签名密钥。把原来的 `debug.keystore` 放入项目根目录 `.android/debug.keystore` 后构建；该目录已加入 Git 忽略规则，密钥不会上传。若本地没有旧密钥，Gradle 会回退到 Android 默认 debug 签名，生成的 APK 不能覆盖旧证书安装的版本。
+构建脚本会在存在 `.android/debug.keystore` 时复用它进行 debug 签名；该项目录已加入 Git 忽略规则，私钥不会上传。若本地没有该密钥，Gradle 会回退到 Android 默认 debug 签名。发布 APK 使用历史 debug 证书签名（证书 SHA-256：`547B7B1CF9E843993192EA31F8E3F61B7637251FD95566CCF75F4E5987C304F8`，与 v0.4.0 相同）。
+
+> **安装要求：** 安装 v0.4.2 前必须先卸载手机上已安装的旧版 App，再安装新版 APK；详见上文“下载与安装”。不要依赖覆盖安装升级。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
@@ -102,8 +145,8 @@ Shizuku 官方文档说明，用户服务进程不受 non-SDK 接口限制。因
 
 APK 输出：`app/build/outputs/apk/debug/app-debug.apk`。
 
-v0.1.0 已在小米 15 / HyperOS 4 / Android 17 与 WF-1000XM5 固件 6.1.0 上确认：Spatializer 为 MULTICHANNEL、A2DP 已关联头 tracker、跟踪模式可进入 RELATIVE_WORLD。v0.2.0 已安装到同一设备，用户已手动确认两个独立开关按钮有效。
+v0.1.0 已在小米 15 / HyperOS 4 / Android 17 与 WF-1000XM5 固件 6.1.0 上确认：Spatializer 为 MULTICHANNEL、A2DP 已关联头 tracker、跟踪模式可进入 RELATIVE_WORLD。v0.2.0 已安装到同一设备，用户已手动确认两个独立开关按钮有效。v0.4.2 真机尚未复测。
 
 ## 许可证
 
-项目代码采用 MIT License。Shizuku API 同样采用 MIT License，详见 `THIRD_PARTY_NOTICES.md`。
+项目代码采用 MIT License。Shizuku API 同样采用 MIT License，详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
